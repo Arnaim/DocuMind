@@ -1,0 +1,113 @@
+name: Publish DocuMind v0.2.2 preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0.2.2-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documind-release-v0.2.2-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DOCUMIND_PREVIEW: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+          cache: true
+      - name: Install SQLite test dependency
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test --timeout 60s
+      - name: Build Android preview
+        run: |
+          grep -Fx 'version: 0.2.2+4' pubspec.yaml
+          flutter build apk --debug
+      - name: Verify APK and generate checksum
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-debug.apk dist/DocuMind-v0.2.2-preview.apk
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify --verbose dist/DocuMind-v0.2.2-preview.apk
+          "$tools/aapt" dump badging dist/DocuMind-v0.2.2-preview.apk > apk-badging.txt
+          grep -F "package: name='dev.documind.documind'" apk-badging.txt
+          grep -F "versionName='0.2.2'" apk-badging.txt
+          grep -F "versionCode='4'" apk-badging.txt
+          grep -F "documind_launcher" apk-badging.txt
+          (cd dist && sha256sum DocuMind-v0.2.2-preview.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documind-v0.2.2-preview
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: documind-v0.2.2-preview
+          path: dist
+      - name: Publish verified APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.2.2-preview.1
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace published assets."
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing to publish against an uncertain revision."
+            exit 1
+          fi
+          cat > release-notes.md <<'EOF'
+          ## DocuMind v0.2.2 — Android preview
+
+          - Added the approved DocuMind launcher icon and in-app wordmark.
+          - Added a two-second undo window and cancel button for all document AI requests. Cancellation before dispatch uses no AI quota; the provider may count requests already received.
+          - Cancelled user messages and stale replies are removed from chat history.
+          - Fixed phone layout overflow, duplicate import buttons and home navigation.
+          - Added Save & test connection using the selected Gemini model and API key.
+          - Improved AI error diagnostics and local retrieval resilience.
+          - Added an offline passage reader, source navigation, and improved library/search filtering.
+          - Improved AI settings, conversation history, input handling, and error feedback.
+          - Added real TXT, PDF, DOCX, and Markdown import tests and mobile-width widget tests.
+
+          ### Installation
+          Download the APK below and install it on Android. This is a debug-signed preview using the original application ID (dev.documind.documind). In-place installation requires matching signing keys. Back up your documents before uninstalling any existing app. It is intended for development testing, not Play Store distribution. Future preview builds may use a different debug signing key, so in-place updates are not guaranteed.
+
+          The release build workflow verifies the APK signature, application ID, and checksum, and runs the automated test suite. Physical-device testing and live AI provider verification are still pending. Keep sensitive documents out of the preview until verified.
+
+          No paid service is required for local document imports or reading. Optional cloud AI providers may have their own usage charges.
+          EOF
+          printf '\nSource commit: `%s`\n' "$GITHUB_SHA" >> release-notes.md
+          gh release create "$TAG" dist/DocuMind-v0.2.2-preview.apk dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "DocuMind v0.2.2 Preview" --prerelease --notes-file release-notes.md
