@@ -1,4 +1,5 @@
 import '../widgets/import_documents.dart';
+import '../widgets/brand_logo.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -188,6 +189,8 @@ class _Hero extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const BrandLogo(),
+                const SizedBox(height: 12),
                 Text(_greeting(), style: theme.textTheme.bodySmall),
                 const SizedBox(height: 4),
                 Text(
