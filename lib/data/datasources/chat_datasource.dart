@@ -45,6 +45,11 @@ class ChatDatasource {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  Future<void> deleteMessage(String id) async {
+    final db = await _db;
+    await db.delete('messages', where: 'id = ?', whereArgs: [id]);
+  }
+
   Future<List<Message>> listMessages(String conversationId) async {
     final db = await _db;
     final rows = await db.query('messages',
