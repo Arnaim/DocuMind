@@ -27,16 +27,24 @@ class SearchProvider extends ChangeNotifier {
   List<SearchHit> _hits = [];
   bool _searching = false;
   String _lastQuery = '';
+  int _generation = 0;
+  bool _disposed = false;
+  String? _error;
+  String? get error => _error;
 
   List<SearchHit> get hits => _hits;
   bool get searching => _searching;
   String get lastQuery => _lastQuery;
 
   Future<void> search(String query, {String? collectionId}) async {
+    final generation = ++_generation;
     final q = query.trim();
+    _error = null;
+    _docCache.clear();
     _lastQuery = q;
     if (q.isEmpty) {
       _hits = [];
+      _searching = false;
       notifyListeners();
       return;
     }
@@ -98,12 +106,17 @@ class SearchProvider extends ChangeNotifier {
         ));
       }
 
-      _hits = hitBuffer;
+      if (generation == _generation) _hits = hitBuffer;
     } catch (e) {
-      _hits = [];
+      if (generation == _generation) {
+        _hits = [];
+        _error = 'Search failed. Try again.';
+      }
     } finally {
-      _searching = false;
-      notifyListeners();
+      if (generation == _generation) {
+        _searching = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -128,7 +141,16 @@ class SearchProvider extends ChangeNotifier {
     return rows.isNotEmpty;
   }
 
+  @override
+  void notifyListeners() { if (!_disposed) super.notifyListeners(); }
+
+  @override
+  void dispose() { _disposed = true; _generation++; super.dispose(); }
+
   void clear() {
+    _generation++;
+    _searching = false;
+    _error = null;
     _hits = [];
     _lastQuery = '';
     notifyListeners();
