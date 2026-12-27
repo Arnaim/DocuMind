@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../ai/ai_provider.dart';
 import '../../data/models/models.dart';
 import '../../state/chat_provider.dart';
 import '../../state/library_provider.dart';
@@ -537,7 +538,7 @@ class _ChatEmptyState extends StatelessWidget {
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: () => chat.send(
-                    'Summarize the most important themes across my documents.'),
+                    'Summarize the most important themes across my documents.', task: AiTask.summarization),
                 child: const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: Row(
@@ -546,8 +547,8 @@ class _ChatEmptyState extends StatelessWidget {
                       Icon(Icons.summarize_rounded,
                           size: 16, color: Color(0xFF1E8E7A)),
                       SizedBox(width: 8),
-                      Text('Summarize my library',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
+                      Flexible(child: Text('Summarize my library',
+                          style: TextStyle(fontWeight: FontWeight.w700))),
                     ],
                   ),
                 ),
