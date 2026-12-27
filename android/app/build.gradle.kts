@@ -69,7 +69,9 @@ flutter {
          target.writeBytes(Base64.getMimeDecoder().decode(launcherSource.readText()))
      }
  }
- android.sourceSets.getByName("main").res.srcDir(brandingResources)
+ android.sourceSets.getByName("main").res.srcDir(brandingResources.get().asFile)
  tasks.configureEach {
-     if (name == "preBuild") dependsOn(generateDocuMindBranding)
+     if (name == "preBuild" || (name.startsWith("merge") && name.endsWith("Resources"))) {
+         dependsOn(generateDocuMindBranding)
+     }
  }
