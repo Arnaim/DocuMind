@@ -51,7 +51,10 @@ class GeminiProvider implements AiProvider {
     }
 
     final model = config.model.trim().replaceFirst(RegExp(r'^models/'), '');
-    if (!RegExp(r'^[a-zA-Z0-9._-]+
+    if (!RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(model)) {
+      throw AiProviderException('Invalid Gemini model ID.', hint: 'Use a model ID such as gemini-3.5-flash-lite.');
+    }
+    final url = '$_endpoint/$model:generateContent';
     final body = jsonEncode({
       'systemInstruction': {'parts': [{'text': request.systemPrompt}]},
       'contents': [
@@ -92,97 +95,6 @@ class GeminiProvider implements AiProvider {
         throw AiProviderException(
           'Gemini returned an empty response.',
           hint: blockReason != null ? 'The provider blocked this prompt.' : finishReason == 'MAX_TOKENS' ? 'The output token limit was reached. Try a smaller question.' : 'Check model availability using Test connection in Settings.',
-        );
-      }
-      return AiResponse(text: text.trim());
-    } on TimeoutException {
-      throw AiProviderException(
-        'Gemini did not respond in time.',
-        hint: 'Try a shorter question or reduce the number of documents in scope.',
-      );
-    } on DocuMindException {
-      rethrow;
-    } catch (e) {
-      throw mapAiError(e, providerName: 'Gemini');
-    }
-  }
-
-  @override
-  Future<List<double>?> embed(String text, AiConfig config) async {
-    final key = config.apiKey?.trim();
-    if (key == null || key.isEmpty) return null;
-
-    final url =
-        '$_endpoint/${config.model.contains('embedding') ? config.model : 'gemini-embedding-001'}:embedContent';
-    try {
-      final response = await _client
-          .post(
-            Uri.parse(url),
-            headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-            body: jsonEncode({
-              'model':
-                  'models/${config.model.contains('embedding') ? config.model : 'gemini-embedding-001'}',
-              'content': {
-                'parts': [
-                  {'text': text.length > 8000 ? text.substring(0, 8000) : text}
-                ]
-              },
-            }),
-          )
-          .timeout(AppConstants.aiRequestTimeout);
-
-      if (response.statusCode != 200) return null;
-      final json = jsonDecode(response.body) as Map<String, Object?>;
-      final values = ((json['embedding'] as Map?)?['values'] as List?) ?? const [];
-      return values.map((v) => (v as num).toDouble()).toList();
-    } catch (_) {
-      return null;
-    }
-  }
-
-}
-).hasMatch(model)) {
-      throw AiProviderException('Invalid Gemini model ID.', hint: 'Use a model ID such as gemini-3.5-flash-lite.');
-    }
-    final url = '$_endpoint/$model:generateContent';
-    final body = jsonEncode({
-      'systemInstruction': {'parts': [{'text': request.systemPrompt}]},
-      'contents': [
-        {
-          'role': 'user',
-          'parts': [
-            {'text': request.userPrompt}
-          ]
-        }
-      ],
-      'generationConfig': {
-        'temperature': request.temperature,
-        'maxOutputTokens': request.maxOutputTokens,
-      },
-    });
-
-    try {
-      final response = await _client
-          .post(
-            Uri.parse(url),
-            headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-            body: body,
-          )
-          .timeout(AppConstants.aiRequestTimeout);
-
-      if (response.statusCode != 200) {
-        throw httpErrorToAiException(response.statusCode, 'Gemini',
-            body: response.body);
-      }
-
-      final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      final candidates = json['candidates'] as List?;
-      final parts = candidates == null || candidates.isEmpty ? null : ((candidates.first as Map)['content'] as Map?)?['parts'] as List?;
-      final text = parts?.whereType<Map>().where((p) => p['thought'] != true).map((p) => p['text']).whereType<String>().join();
-      if (text == null || text.trim().isEmpty) {
-        throw AiProviderException(
-          'Gemini returned an empty response.',
-          hint: 'The prompt may have been filtered by safety settings. Try rephrasing.',
         );
       }
       return AiResponse(text: text.trim());
