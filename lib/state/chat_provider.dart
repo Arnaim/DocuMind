@@ -61,8 +61,18 @@ class ChatProvider extends ChangeNotifier {
   ChatScope get scope => _scope;
 
   Future<void> refreshConversations() async {
-    _conversations = await _chatDatasource.listConversations();
+    try { _conversations = await _chatDatasource.listConversations(); } catch (_) { _lastError = 'Could not load conversation history.'; }
     notifyListeners();
+  }
+
+  Future<bool> openConversationById(String id) async {
+    if (_sending) return false;
+    try {
+      final conversation = await _chatDatasource.getConversation(id);
+      if (conversation == null || _sending) return false;
+      await openConversation(conversation);
+      return _activeConversation?.id == id;
+    } catch (_) { return false; }
   }
 
   void setScope(ChatScope scope) {

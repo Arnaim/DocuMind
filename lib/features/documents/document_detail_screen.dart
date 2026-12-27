@@ -11,6 +11,7 @@ import '../../state/library_provider.dart';
 import '../collections/collections_screen.dart';
 import '../widgets/common.dart';
 import '../widgets/decorations.dart';
+import 'document_reader_screen.dart';
 
 /// Per-document workspace: metadata, processing status, management actions
 /// and entry points into AI workflows scoped to this document.
@@ -96,6 +97,19 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             const SizedBox(height: 12),
           ],
 
+          if (doc.status == ProcessingStatus.ready)
+            Card(
+              child: ListTile(
+                leading: IconBadge(icon: Icons.menu_book_rounded, color: c.mint, background: c.mintSoft),
+                title: const Text('Read extracted text'),
+                subtitle: const Text('Browse indexed passages offline'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => DocumentReaderScreen(documentId: doc.id),
+                )),
+              ),
+            ),
+          const SizedBox(height: 12),
           // AI actions scoped to this document.
           Card(
             child: Column(

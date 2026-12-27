@@ -43,7 +43,8 @@ enum DocFormat {
       };
 
   static DocFormat fromExtension(String extension) {
-    final ext = extension.replaceAll('.', '').toLowerCase();
+    // Accept both bare extensions and complete filenames.
+    final ext = extension.trim().split('.').last.toLowerCase();
     return switch (ext) {
       'pdf' => DocFormat.pdf,
       'txt' || 'text' || 'log' => DocFormat.txt,

@@ -28,13 +28,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
-    _searchController.addListener(() {
-      context.read<LibraryProvider>().refreshWithFilter(
-            query: _searchController.text,
-            favoritesOnly: _favoritesOnly,
-            sort: _sort,
-          );
-    });
+    _searchController.addListener(() { if (mounted) setState(() {}); });
   }
 
   @override
@@ -46,7 +40,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
-    final docs = library.documents;
+    final query = _searchController.text.trim().toLowerCase();
+    final docs = library.documents.where((d) => (!_favoritesOnly || d.isFavorite) && (query.isEmpty || d.title.toLowerCase().contains(query))).toList();
+    docs.sort((a, b) => switch (_sort) {
+      DocumentSort.recent => b.importedAt.compareTo(a.importedAt),
+      DocumentSort.lastOpened => (b.lastOpenedAt ?? DateTime.fromMillisecondsSinceEpoch(0)).compareTo(a.lastOpenedAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
+      DocumentSort.title => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+      DocumentSort.size => b.fileSizeBytes.compareTo(a.fileSizeBytes),
+    });
     final c = context.docColors;
 
     return Scaffold(
@@ -57,11 +58,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             tooltip: 'Favorites only',
             onPressed: () {
               setState(() => _favoritesOnly = !_favoritesOnly);
-              library.refreshWithFilter(
-                query: _searchController.text,
-                favoritesOnly: _favoritesOnly,
-                sort: _sort,
-              );
+
             },
             icon: Icon(
               _favoritesOnly ? Icons.star_rounded : Icons.star_border_rounded,
@@ -73,11 +70,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             icon: const Icon(Icons.sort_rounded),
             onSelected: (sort) {
               setState(() => _sort = sort);
-              library.refreshWithFilter(
-                query: _searchController.text,
-                favoritesOnly: _favoritesOnly,
-                sort: sort,
-              );
+
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: DocumentSort.recent, child: Text('Recently imported')),
@@ -130,7 +123,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                   )
                 : docs.isEmpty
-                    ? EmptyState(
+                    ? library.documents.isNotEmpty
+                      ? EmptyState(icon: Icons.filter_alt_off_rounded, title: 'No matching documents', subtitle: 'Clear the title or favorites filter.', action: OutlinedButton(onPressed: () { setState(() => _favoritesOnly = false); _searchController.clear(); }, child: const Text('Clear filters')))
+                      : EmptyState(
                         icon: Icons.auto_stories_rounded,
                         title: 'A shelf waiting for books',
                         subtitle:

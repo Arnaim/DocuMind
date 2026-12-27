@@ -3,9 +3,17 @@ name: DocuMind Android preview
 on:
   workflow_dispatch:
   push:
-    branches: [documind-import-fix]
+    branches: [main]
     paths:
       - '.github/workflows/android-preview.yml'
+      - 'android/**'
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+
+concurrency:
+  group: documind-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

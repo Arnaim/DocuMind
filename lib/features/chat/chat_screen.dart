@@ -6,6 +6,7 @@ import '../../data/models/models.dart';
 import '../../state/chat_provider.dart';
 import '../../state/library_provider.dart';
 import '../compare/compare_tools_screen.dart';
+import '../documents/document_reader_screen.dart';
 import '../widgets/decorations.dart';
 import '../widgets/motion.dart';
 
@@ -52,19 +53,21 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         IconButton(
           tooltip: 'New conversation',
           icon: const Icon(Icons.add_comment_rounded),
-          onPressed: () => chat.startNewConversation(),
+          onPressed: chat.sending ? null : () => chat.startNewConversation(),
         ),
         IconButton(
           tooltip: 'History',
           icon: const Icon(Icons.history_rounded),
-          onPressed: () => _showHistory(context),
+          onPressed: chat.sending ? null : () => _showHistory(context),
         ),
       ],
     );
   }
 
-  void _showHistory(BuildContext context) {
+  Future<void> _showHistory(BuildContext context) async {
     final chat = context.read<ChatProvider>();
+    await chat.refreshConversations();
+    if (!context.mounted || chat.sending) return;
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
@@ -117,7 +120,7 @@ class ScopeSelector extends StatelessWidget {
               label: const Text('Entire library'),
               selected: chat.scope.entireLibrary,
               showCheckmark: false,
-              onSelected: (_) => chat.setScope(const ChatScope.library()),
+              onSelected: chat.sending ? null : (selected) { if (selected) chat.setScope(const ChatScope.library()); },
               selectedColor: c.coral,
               backgroundColor: c.surfaceWarm,
               labelStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -137,7 +140,8 @@ class ScopeSelector extends StatelessWidget {
                 selected: !chat.scope.entireLibrary &&
                     chat.scope.label == col.name,
                 showCheckmark: false,
-                onSelected: (_) async {
+                onSelected: chat.sending ? null : (selected) async {
+                  if (!selected) return;
                   final docs =
                       await library.listDocumentsInCollection(col.id);
                   chat.setScope(ChatScope.documents(
@@ -167,25 +171,47 @@ class MessageList extends StatelessWidget {
   Widget build(BuildContext context) {
     final chat = context.watch<ChatProvider>();
     final messages = chat.messages;
-
-    if (messages.isEmpty && !chat.sending) {
-      return const _ChatEmptyState();
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: messages.length + (chat.sending ? 1 : 0),
-      itemBuilder: (context, i) {
-        if (i == messages.length) return const _TypingIndicator();
-        final message = messages[i];
-        return FadeSlideIn(
-          key: ValueKey(message.id),
-          offset: 8,
-          child: message.role == MessageRole.user
-              ? _UserBubble(message: message)
-              : _AssistantBubble(message: message),
-        );
-      },
+    return Column(
+      children: [
+        if (chat.lastError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Material(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                child: Row(
+                  children: [
+                    Expanded(child: SelectableText(chat.lastError!, style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer))),
+                    IconButton(tooltip: 'Dismiss error', onPressed: chat.clearError, icon: const Icon(Icons.close)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: messages.isEmpty && !chat.sending
+              ? const SingleChildScrollView(child: _ChatEmptyState())
+              : ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: messages.length + (chat.sending ? 1 : 0),
+                  itemBuilder: (context, i) {
+                    final position = messages.length + (chat.sending ? 1 : 0) - 1 - i;
+                    if (position == messages.length) return const _TypingIndicator();
+                    final message = messages[position];
+                    return FadeSlideIn(
+                      key: ValueKey(message.id),
+                      offset: 8,
+                      child: message.role == MessageRole.user
+                          ? _UserBubble(message: message)
+                          : _AssistantBubble(message: message),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }
@@ -315,13 +341,15 @@ class CitationChip extends StatelessWidget {
             children: [
               Icon(Icons.description_rounded, size: 13, color: c.mint),
               const SizedBox(width: 5),
-              Text(
+              Flexible(child: Text(
                 '${citation.documentTitle} · Page ${citation.page}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: c.plum,
                       fontWeight: FontWeight.w700,
                     ),
-              ),
+              )),
             ],
           ),
         ),
@@ -330,50 +358,36 @@ class CitationChip extends StatelessWidget {
   }
 
   void _showSource(BuildContext context, Citation citation) {
-    final c = context.docColors;
+    final navigator = Navigator.of(context);
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: FractionallySizedBox(
+          heightFactor: 0.72,
+          child: ListView(
+            padding: const EdgeInsets.all(22),
             children: [
-              Row(
-                children: [
-                  IconBadge(
-                    icon: Icons.description_rounded,
-                    color: c.mint,
-                    background: c.mintSoft,
-                    size: 17,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '${citation.documentTitle} — Page ${citation.page}',
-                      style: Theme.of(ctx).textTheme.titleMedium,
-                    ),
-                  ),
-                ],
-              ),
-              if (citation.section != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    citation.section!,
-                    style: Theme.of(ctx).textTheme.labelSmall,
-                  ),
-                ),
+              Text(citation.documentTitle, style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 6),
+              Text('Indexed source · Page ${citation.page}'),
+              if (citation.section != null) Text(citation.section!),
               const Divider(height: 26),
-              Text(
-                citation.snippet.isEmpty
-                    ? '(Source passage retrieved during the answer.)'
-                    : citation.snippet,
-                style:
-                    Theme.of(ctx).textTheme.bodyMedium?.copyWith(height: 1.55),
+              SelectableText(citation.snippet.isEmpty ? 'No saved excerpt.' : citation.snippet),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                icon: const Icon(Icons.menu_book_rounded),
+                label: const Text('Open indexed passage'),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  navigator.push(MaterialPageRoute(builder: (_) => DocumentReaderScreen(
+                    documentId: citation.documentId, initialChunkId: citation.chunkId,
+                  )));
+                },
               ),
+              const SizedBox(height: 8),
+              const Text('This is an extracted passage, not the original page layout. Re-indexing may change the current passage.'),
             ],
           ),
         ),
@@ -546,10 +560,23 @@ class _ChatEmptyState extends StatelessWidget {
   }
 }
 
-class ChatInputBar extends StatelessWidget {
-  ChatInputBar({super.key});
+class ChatInputBar extends StatefulWidget {
+  const ChatInputBar({super.key});
 
+  @override
+  State<ChatInputBar> createState() => _ChatInputBarState();
+}
+
+class _ChatInputBarState extends State<ChatInputBar> {
   final TextEditingController _controller = TextEditingController();
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+  void _send(ChatProvider chat) {
+    final text = _controller.text.trim();
+    if (chat.sending || text.isEmpty) return;
+    _controller.clear();
+    chat.send(text);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -571,10 +598,7 @@ class ChatInputBar extends StatelessWidget {
                   filled: true,
                   fillColor: c.surfaceWarm,
                 ),
-                onSubmitted: (v) {
-                  chat.send(v);
-                  _controller.clear();
-                },
+                onSubmitted: (_) => _send(chat),
               ),
             ),
             const SizedBox(width: 10),
@@ -586,10 +610,7 @@ class ChatInputBar extends StatelessWidget {
               child: IconButton(
                 onPressed: chat.sending
                     ? null
-                    : () {
-                        chat.send(_controller.text);
-                        _controller.clear();
-                      },
+                    : () => _send(chat),
                 icon: Icon(Icons.arrow_upward_rounded,
                     color: chat.sending ? c.plum.withValues(alpha: 0.4) : c.onAccent),
               ),
@@ -623,24 +644,35 @@ class ChatWorkspaceScreen extends StatelessWidget {
 }
 
 /// Conversation history view opened from Home recents.
-class ConversationViewScreen extends StatelessWidget {
+class ConversationViewScreen extends StatefulWidget {
   final String conversationId;
   const ConversationViewScreen({super.key, required this.conversationId});
 
   @override
-  Widget build(BuildContext context) {
+  State<ConversationViewScreen> createState() => _ConversationViewScreenState();
+}
+
+class _ConversationViewScreenState extends State<ConversationViewScreen> {
+  bool _loading = true;
+  bool _opened = false;
+
+  @override
+  void initState() {
+    super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!context.mounted) return;
-      final chat = context.read<ChatProvider>();
-      final target = chat.conversations
-          .where((c) => c.id == conversationId)
-          .cast<Conversation?>()
-          .firstOrNull;
-      if (target != null) await chat.openConversation(target);
+      if (!mounted) return;
+      final opened = await context.read<ChatProvider>().openConversationById(widget.conversationId);
+      if (mounted) setState(() { _loading = false; _opened = opened; });
     });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
-      body: const MessageList(),
-      bottomNavigationBar: ChatInputBar(),
+      appBar: AppBar(title: const Text('Conversation')),
+      body: _loading ? const Center(child: CircularProgressIndicator())
+          : _opened ? const MessageList() : const Center(child: Text('Conversation unavailable.')),
+      bottomNavigationBar: _opened ? const ChatInputBar() : null,
     );
   }
 }

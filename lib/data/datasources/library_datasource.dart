@@ -154,6 +154,18 @@ class LibraryDatasource {
     return rows.map(Chunk.fromRow).toList();
   }
 
+  Future<Chunk?> getChunk(String documentId, String chunkId) async {
+    final db = await _db;
+    final rows = await db.query('chunks', where: 'document_id = ? AND id = ?', whereArgs: [documentId, chunkId], limit: 1);
+    return rows.isEmpty ? null : Chunk.fromRow(rows.first);
+  }
+
+  Future<Chunk?> getChunkAt(String documentId, int index) async {
+    final db = await _db;
+    final rows = await db.query('chunks', where: 'document_id = ?', whereArgs: [documentId], orderBy: 'position ASC', limit: 1, offset: index);
+    return rows.isEmpty ? null : Chunk.fromRow(rows.first);
+  }
+
   Future<int> chunkCountForDocument(String documentId) async {
     final db = await _db;
     final result = await db.rawQuery(

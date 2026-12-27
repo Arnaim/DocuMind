@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../state/search_provider.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
+import '../documents/document_reader_screen.dart';
 
 /// Search — a central feature, not a text field: large rounded input with a
 /// lavender focus glow, filter chips, and result cards with soft-highlighted
@@ -187,6 +188,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _showChunk(BuildContext context, SearchHit hit) {
     final c = context.docColors;
+    final navigator = Navigator.of(context);
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
@@ -206,7 +208,12 @@ class _SearchScreenState extends State<SearchScreen> {
               style: Theme.of(ctx).textTheme.labelMedium?.copyWith(color: c.coral),
             ),
             const Divider(height: 26),
-            Text(hit.chunk.text, style: Theme.of(ctx).textTheme.bodyMedium),
+            SelectableText(hit.chunk.text, style: Theme.of(ctx).textTheme.bodyMedium),
+            const SizedBox(height: 16),
+            FilledButton.icon(icon: const Icon(Icons.menu_book_rounded), label: const Text('Open indexed passage'), onPressed: () {
+              Navigator.pop(ctx);
+              navigator.push(MaterialPageRoute(builder: (_) => DocumentReaderScreen(documentId: hit.document.id, initialChunkId: hit.chunk.id)));
+            }),
           ],
         ),
       ),
