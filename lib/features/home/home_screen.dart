@@ -315,8 +315,10 @@ class _QuickActions extends StatelessWidget {
     );
   }
 
-  Future<void> _addDocuments(BuildContext context) =>
-      pickAndImportDocuments(context);
+  Future<void> _addDocuments(BuildContext context) async {
+    await pickAndImportDocuments(context);
+    if (context.mounted) await context.read<HomeProvider>().refresh();
+  }
 }
 
 class _BigAction extends StatelessWidget {
