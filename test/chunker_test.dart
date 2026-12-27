@@ -32,6 +32,23 @@ void main() {
       }
     });
 
+    test('long unbroken paragraph terminates and retains tail', () {
+      final text = 'abcdefghij ' * 450 + 'FINAL_TAIL';
+      final chunks = Chunker.chunk(text);
+      expect(chunks.length, inInclusiveRange(2, 10));
+      expect(chunks.last.text, contains('FINAL_TAIL'));
+      expect(chunks.map((c) => c.index), orderedEquals(List.generate(chunks.length, (i) => i)));
+    });
+
+    test('large paragraphs separated by page markers have unique indices', () {
+      final text = '[page 1]\n${'alpha ' * 500}\n\n[page 2]\n${'beta ' * 500}';
+      final chunks = Chunker.chunk(text);
+      expect(chunks.length, inInclusiveRange(4, 12));
+      expect(chunks.first.page, 1);
+      expect(chunks.last.page, 2);
+      expect(chunks.map((c) => c.index), orderedEquals(List.generate(chunks.length, (i) => i)));
+    });
+
     test('page markers become chunk page metadata', () {
       final text = 'First page content.\n\n[page 2]\n\nSecond page content.';
       final chunks = Chunker.chunk(text);

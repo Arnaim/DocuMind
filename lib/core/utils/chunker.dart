@@ -69,7 +69,9 @@ class Chunker {
       // A single paragraph bigger than the target becomes its own chunks.
       if (paragraph.length > AppConstants.chunkSizeChars * 1.5) {
         flush();
-        chunks.addAll(_splitLargeParagraph(paragraph, currentPage));
+        for (final part in _splitLargeParagraph(paragraph, currentPage)) {
+          chunks.add(TextChunk(index: chunks.length, text: part.text, page: part.page));
+        }
         chunkPage = currentPage;
         chunkSection = null;
         continue;
@@ -94,7 +96,10 @@ class Chunker {
   /// Splits on blank lines; a document without blank lines falls back to
   /// sentence-boundary splitting so the chunker never returns one giant block.
   static List<String> _splitParagraphs(String text) {
-    var normalized = text.replaceAll('\r\n', '\n');
+    final normalized = text.replaceAll('\r\n', '\n').replaceAllMapped(
+      RegExp(r'^[ \t]*\[+\s*page\s*:?\s*\d+\s*\]+[ \t]*$', multiLine: true, caseSensitive: false),
+      (m) => '\n\n${m.group(0)!.trim()}\n\n',
+    );
     final parts = normalized.split(RegExp(r'\n\s*\n'));
     if (parts.length <= 1) {
       // No blank lines — split on sentence ends to keep chunk sizes sane.
@@ -123,8 +128,9 @@ class Chunker {
         text: paragraph.substring(cursor, end).trim(),
         page: page,
       ));
-      cursor = end - AppConstants.chunkOverlapChars;
-      if (cursor < 0) cursor = end;
+      if (end >= paragraph.length) break;
+      final next = end - AppConstants.chunkOverlapChars;
+      cursor = next > cursor ? next : end;
     }
     for (var i = 0; i < out.length; i++) {
       out[i] = TextChunk(
@@ -134,7 +140,7 @@ class Chunker {
         section: out[i].section,
       );
     }
-    return out.where((c) => c.text.length >= AppConstants.minChunkChars).toList();
+    return out.where((c) => c.text.isNotEmpty).toList();
   }
 
   /// Heuristic: Markdown headings, ALL-CAPS lines and "1. Title" patterns are
@@ -165,7 +171,7 @@ List<TextChunk> applyOverlap(List<TextChunk> chunks) {
   if (chunks.length < 2) return chunks;
   final result = <TextChunk>[];
   for (var i = 0; i < chunks.length; i++) {
-    if (i == 0) {
+    if (i == 0 || chunks[i - 1].page != chunks[i].page) {
       result.add(chunks[i]);
       continue;
     }

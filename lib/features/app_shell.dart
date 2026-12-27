@@ -27,9 +27,12 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<LibraryProvider>().refresh();
-      context.read<HomeProvider>().refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final library = context.read<LibraryProvider>();
+      final home = context.read<HomeProvider>();
+      await library.initialize();
+      if (mounted) await home.refresh();
     });
   }
 

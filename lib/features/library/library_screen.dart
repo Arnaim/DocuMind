@@ -1,4 +1,4 @@
-import 'package:file_picker/file_picker.dart';
+import '../widgets/import_documents.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -89,12 +89,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _importFiles(context),
+        onPressed: library.importing ? null : () => _importFiles(context),
         icon: const Icon(Icons.post_add_rounded),
         label: const Text('Add documents'),
       ),
       body: Column(
         children: [
+          if (library.importing) const LinearProgressIndicator(),
+          if (library.lastError != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(library.lastError!, style: TextStyle(color: c.danger)),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
             child: TextField(
@@ -211,24 +217,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _importFiles(BuildContext context) async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf', 'txt', 'md', 'docx'],
-      allowMultiple: true,
-    );
-    if (result == null) return;
-    final paths = result.paths.whereType<String>().toList();
-    if (paths.isEmpty) return;
-    if (context.mounted) {
-      final count = await context.read<LibraryProvider>().importPickedFiles(paths);
-      if (context.mounted && count > 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Importing $count document${count == 1 ? '' : 's'}…')),
-        );
-      }
-    }
-  }
+  Future<void> _importFiles(BuildContext context) =>
+      pickAndImportDocuments(context);
 
   Future<void> _onAction(
       BuildContext context, String action, Document doc) async {

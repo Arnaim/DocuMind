@@ -15,6 +15,7 @@ import '../../core/constants/app_constants.dart';
 /// references only.
 class AppDatabase {
   static Database? _db;
+  static Future<Database>? _opening;
 
   /// Test hook: replaces the singleton with the given database.
   static void useForTests(Database db) {
@@ -23,15 +24,26 @@ class AppDatabase {
 
   static Future<Database> open() async {
     if (_db != null) return _db!;
-    final db = await openDatabase(
+    final pending = _opening ??= _openDatabase();
+    try {
+      return _db = await pending;
+    } finally {
+      if (identical(_opening, pending)) _opening = null;
+    }
+  }
+
+  static Future<Database> _openDatabase() async {
+    return openDatabase(
       AppConstants.dbName,
       version: AppConstants.dbVersion,
-      onConfigure: (db) async => await db.execute('PRAGMA foreign_keys = ON'),
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        // WAL must be configured before the onCreate transaction starts.
+        await db.rawQuery('PRAGMA journal_mode = WAL');
+      },
       onCreate: _create,
       onUpgrade: _upgrade,
     );
-    _db = db;
-    return db;
   }
 
   /// Closes the database (used by tests).
@@ -49,8 +61,6 @@ class AppDatabase {
   }
 
   static Future<void> _create(Database db, int version) async {
-    await db.execute('PRAGMA journal_mode = WAL');
-
     await db.execute('''
       CREATE TABLE documents (
         id            TEXT PRIMARY KEY,
@@ -108,36 +118,7 @@ class AppDatabase {
       CREATE INDEX idx_chunks_document ON chunks(document_id, position)
     ''');
 
-    // FTS5 virtual table kept in sync with chunks via triggers.
-    await db.execute('''
-      CREATE VIRTUAL TABLE chunks_fts USING fts5(
-        text,
-        content='chunks',
-        content_rowid='rowid',
-        tokenize='porter unicode61'
-      )
-    ''');
-
-    await db.execute('''
-      CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN
-        INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
-      END
-    ''');
-
-    await db.execute('''
-      CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN
-        INSERT INTO chunks_fts(chunks_fts, rowid, text)
-        VALUES ('delete', old.rowid, old.text);
-      END
-    ''');
-
-    await db.execute('''
-      CREATE TRIGGER chunks_au AFTER UPDATE ON chunks BEGIN
-        INSERT INTO chunks_fts(chunks_fts, rowid, text)
-        VALUES ('delete', old.rowid, old.text);
-        INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
-      END
-    ''');
+    await _createFtsIfAvailable(db);
 
     // Embeddings are stored as space-separated floats; cosine similarity is
     // computed in Dart over the candidates pre-filtered by lexical search or
@@ -179,6 +160,53 @@ class AppDatabase {
     await db.execute('''
       CREATE INDEX idx_messages_conversation ON messages(conversation_id, created_at)
     ''');
+  }
+
+  static Future<void> _createFtsIfAvailable(Database db) async {
+    // FTS5 virtual table kept in sync with chunks via triggers.
+    try {
+      await db.execute('''
+      CREATE VIRTUAL TABLE chunks_fts USING fts5(
+        text,
+        content='chunks',
+        content_rowid='rowid',
+        tokenize='porter unicode61'
+      )
+    ''');
+
+    } on DatabaseException catch (e) {
+      // Some Android/system SQLite builds omit FTS5. Import and local
+      // substring search must still work on those devices.
+      if (!e.toString().toLowerCase().contains('no such module: fts5')) rethrow;
+      return;
+    }
+
+    await db.execute('''
+      CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN
+        INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
+      END
+    ''');
+
+    await db.execute('''
+      CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, text)
+        VALUES ('delete', old.rowid, old.text);
+      END
+    ''');
+
+    await db.execute('''
+      CREATE TRIGGER chunks_au AFTER UPDATE ON chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, text)
+        VALUES ('delete', old.rowid, old.text);
+        INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
+      END
+    ''');
+
+  }
+
+  static Future<bool> hasFts5(Database db) async {
+    final rows = await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'chunks_fts'");
+    return rows.isNotEmpty;
   }
 
   static Future<void> _upgrade(

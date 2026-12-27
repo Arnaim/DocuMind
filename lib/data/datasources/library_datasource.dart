@@ -102,6 +102,14 @@ class LibraryDatasource {
     return rows.isNotEmpty;
   }
 
+  Future<void> markInterruptedImports() async {
+    final db = await _db;
+    await db.update('documents', {
+      'status': ProcessingStatus.failed.name,
+      'error_message': 'Indexing was interrupted. Use Re-process to try again.',
+    }, where: 'status IN (?, ?)', whereArgs: [ProcessingStatus.imported.name, ProcessingStatus.processing.name]);
+  }
+
   // ---- Chunks ---------------------------------------------------------------
 
   Future<void> insertChunks(List<Chunk> chunks) async {
@@ -112,6 +120,29 @@ class LibraryDatasource {
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await batch.commit(noResult: true);
+  }
+
+  /// Replace the index atomically: failed writes retain the previous index.
+  Future<void> replaceChunksAndMarkReady(String id, List<Chunk> chunks, {
+    required int pageCount, required int charCount,
+  }) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.delete('chunks', where: 'document_id = ?', whereArgs: [id]);
+      final batch = txn.batch();
+      for (final chunk in chunks) {
+        batch.insert('chunks', chunk.toRow());
+      }
+      await batch.commit(noResult: true);
+      await txn.update('documents', {
+        'page_count': pageCount,
+        'char_count': charCount,
+        'word_count': Document.estimateWords(charCount),
+        'status': ProcessingStatus.ready.name,
+        'error_message': null,
+        'has_embeddings': 0,
+      }, where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<List<Chunk>> getChunksForDocument(String documentId) async {
@@ -176,14 +207,22 @@ class LibraryDatasource {
 
   /// Loads every embedding for the given document ids (or all when null).
   /// Returns (chunkId, documentId, vector) triples.
-  Future<List<EmbeddingRow>> loadEmbeddings(List<String>? documentIds) async {
+  Future<List<EmbeddingRow>> loadEmbeddings(List<String>? documentIds, {String? model}) async {
+    if (documentIds != null && documentIds.isEmpty) return [];
     final db = await _db;
-    final rows = documentIds == null || documentIds.isEmpty
-        ? await db.query('chunk_embeddings')
-        : await db.query('chunk_embeddings',
-            where:
-                'document_id IN (${List.filled(documentIds.length, '?').join(',')})',
-            whereArgs: documentIds);
+    final clauses = <String>[];
+    final args = <Object?>[];
+    if (documentIds != null) {
+      clauses.add('document_id IN (${List.filled(documentIds.length, '?').join(',')})');
+      args.addAll(documentIds);
+    }
+    if (model != null) {
+      clauses.add('model = ?');
+      args.add(model);
+    }
+    final rows = await db.query('chunk_embeddings',
+        where: clauses.isEmpty ? null : clauses.join(' AND '),
+        whereArgs: args.isEmpty ? null : args);
     return rows.map(EmbeddingRow.fromRow).toList();
   }
 

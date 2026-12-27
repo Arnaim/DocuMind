@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../ai/ai_provider.dart';
 import '../../core/utils/text_utils.dart';
 import '../../data/models/models.dart';
 import '../../state/chat_provider.dart';
@@ -42,7 +43,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       // Deleted while open (or still loading) — leave gracefully.
       return Scaffold(
         appBar: AppBar(),
-        body: const Center(child: CircularProgressIndicator()),
+        body: Center(child: library.loading ? const CircularProgressIndicator() : const Text('Document unavailable. Return to your library.')),
       );
     }
 
@@ -74,7 +75,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (progress != null) ...[
+          if (progress != null && progress.error == null && progress.progress < 1) ...[
             _ProcessingCard(progress: progress),
             const SizedBox(height: 12),
           ],
@@ -177,13 +178,17 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
 
   void _openChat(BuildContext context, Document doc, {String? prompt}) {
     final chat = context.read<ChatProvider>();
+    if (chat.sending || doc.status != ProcessingStatus.ready) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Wait for the document or current AI request to finish.')));
+      return;
+    }
     chat.setScope(ChatScope.single(doc));
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => const ChatWorkspaceScreen(),
     ));
     if (prompt != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        chat.send(prompt);
+        chat.send(prompt, task: prompt.startsWith('Summarize') ? AiTask.summarization : AiTask.study);
       });
     }
   }
@@ -225,6 +230,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       case 'reprocess':
         await library.reprocess(doc.id);
       case 'delete':
+        final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Delete document?'), content: Text('Remove "${doc.title}" and its local index? The original file is not affected.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete'))]));
+        if (confirm != true || !context.mounted) return;
         await library.deleteDocument(doc.id);
         if (context.mounted) Navigator.of(context).pop();
     }

@@ -21,7 +21,7 @@ class _SearchScreenState extends State<SearchScreen> {
   final _focus = FocusNode();
   String _typeFilter = 'All';
 
-  static const _filters = ['All', 'PDF', 'MD', 'DOC', 'TXT'];
+  static const _filters = ['All', 'PDF', 'MD', 'DOCX', 'TXT'];
 
   @override
   void dispose() {
@@ -151,7 +151,14 @@ class _SearchScreenState extends State<SearchScreen> {
       );
     }
 
-    if (search.hits.isEmpty && !search.searching) {
+    if (search.error != null) {
+      return EmptyState(icon: Icons.error_outline, title: 'Search could not finish', subtitle: search.error!, action: FilledButton(onPressed: () => _run(context), child: const Text('Retry')));
+    }
+    final hits = search.hits.where((hit) => _typeFilter == 'All' || switch (_typeFilter) {
+      'MD' => hit.document.format.name == 'markdown',
+      _ => hit.document.format.name.toUpperCase() == _typeFilter,
+    }).toList();
+    if (hits.isEmpty && !search.searching) {
       return EmptyState(
         icon: Icons.search_off_rounded,
         title: 'Nothing found',
@@ -163,13 +170,9 @@ class _SearchScreenState extends State<SearchScreen> {
 
     return ListView.builder(
       padding: const EdgeInsets.only(top: 4, bottom: 24),
-      itemCount: search.hits.length,
+      itemCount: hits.length,
       itemBuilder: (context, i) {
-        final hit = search.hits[i];
-        if (_typeFilter != 'All' &&
-            !hit.document.format.name.toUpperCase().contains(_typeFilter)) {
-          return const SizedBox.shrink();
-        }
+        final hit = hits[i];
         return FadeSlideIn(
           delay: Duration(milliseconds: 30 * (i < 8 ? i : 8)),
           child: _ResultCard(

@@ -37,15 +37,16 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
         .where((d) => d.status == ProcessingStatus.ready)
         .toList();
 
+    final selectedReady = docs.where((d) => _selected.contains(d.id)).length;
     return Scaffold(
       appBar: AppBar(title: const Text('Compare & analyze')),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
-              children: [
-                SegmentedButton<AiTask>(
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<AiTask>(
                   segments: const [
                     ButtonSegment(
                         value: AiTask.comparison,
@@ -57,9 +58,8 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
                         icon: Icon(Icons.work_outline)),
                   ],
                   selected: {_mode},
-                  onSelectionChanged: (s) => setState(() => _mode = s.first),
+                  onSelectionChanged: _running ? null : (s) => setState(() { _mode = s.first; _result = null; _error = null; }),
                 ),
-              ],
             ),
           ),
           Expanded(
@@ -68,7 +68,7 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
                     icon: Icons.checklist,
                     title: 'No ready documents',
                     subtitle:
-                        'Import and finish indexing at least two documents (one for résumé analysis) first.',
+                        'Import and finish indexing at least two documents first.',
                   )
                 : ListView.builder(
                     itemCount: docs.length,
@@ -79,7 +79,9 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
                         value: selected,
                         title: Text(d.title),
                         subtitle: Text(d.format.label),
-                        onChanged: (v) => setState(() {
+                        onChanged: _running ? null : (v) => setState(() {
+                          _result = null;
+                          _error = null;
                           if (v == true) {
                             _selected.add(d.id);
                           } else {
@@ -102,7 +104,7 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: FilledButton.icon(
-              onPressed: _selected.length >= 2 && !_running
+              onPressed: selectedReady >= 2 && !_running && (_mode != AiTask.extraction || selectedReady == 2)
                   ? () => _run(context)
                   : null,
               icon: _running
@@ -111,7 +113,7 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.auto_awesome),
               label: Text(_mode == AiTask.comparison
-                  ? 'Compare ${_selected.length} documents'
+                  ? 'Compare $selectedReady documents'
                   : 'Analyze résumé against job description'),
             ),
           ),
@@ -121,16 +123,19 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
   }
 
   Future<void> _run(BuildContext context) async {
+    if (_running) return;
+    final selected = _selected.toList();
+    final mode = _mode;
     setState(() {
       _running = true;
       _error = null;
       _result = null;
     });
     try {
-      final settings = context.read<SettingsProvider>();
+      final config = context.read<SettingsProvider>().aiConfig;
       final library = context.read<LibraryProvider>();
       final factory = AiServiceFactory(LibraryDatasource());
-      final rag = factory.createRagService(settings.aiConfig);
+      final rag = factory.createRagService(config);
       if (rag == null) {
         throw AiProviderException(
             'The AI provider is not configured.',
@@ -138,12 +143,15 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
       }
 
       final docs = (await Future.wait(
-              _selected.map((id) => library.getDocument(id))))
-          .whereType<Document>()
+              selected.map((id) => library.getDocument(id))))
+          .whereType<Document>().where((d) => d.status == ProcessingStatus.ready)
           .toList();
+      if (docs.length < 2 || (mode == AiTask.extraction && docs.length != 2)) {
+        throw AiProviderException('Select the required ready documents first.');
+      }
       final titles = docs.map((d) => d.title).join('", "');
 
-      final (question, instruction) = _mode == AiTask.comparison
+      final (question, instruction) = mode == AiTask.comparison
           ? (
               'Compare these documents: "$titles"',
               'Follow the comparison structure from your instructions. Tag every claim with the document it comes from using its [Sn] marker.',
@@ -155,18 +163,18 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
 
       final answer = await rag.answer(
         question: question,
-        scope: RagScope.documents(_selected.toList()),
-        config: settings.aiConfig,
-        task: _mode,
+        scope: RagScope.documents(docs.map((d) => d.id).toList()),
+        config: config,
+        task: mode,
         instructionOverride: instruction,
       );
-      setState(() => _result = answer);
+      if (mounted) setState(() => _result = answer);
     } on DocuMindException catch (e) {
-      setState(() => _error = e.hint == null ? e.message : '${e.message}\n${e.hint}');
+      if (mounted) setState(() => _error = e.hint == null ? e.message : '${e.message}\n${e.hint}');
     } catch (e) {
       setState(() => _error = 'Analysis failed. Please try again.');
     } finally {
-      setState(() => _running = false);
+      if (mounted) setState(() => _running = false);
     }
   }
 
@@ -194,7 +202,7 @@ class _CompareToolsScreenState extends State<CompareToolsScreen> {
               ],
               const SizedBox(height: 8),
               TextButton(
-                onPressed: () {
+                onPressed: chat.sending || answer.usedChunks.isEmpty ? null : () {
                   chat.setScope(ChatScope.documents(
                     'Comparison',
                     answer.usedChunks.map((r) => r.document.id).toSet().toList(),

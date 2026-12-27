@@ -66,13 +66,20 @@ class ChatProvider extends ChangeNotifier {
   }
 
   void setScope(ChatScope scope) {
+    if (_sending) return;
+    _activeConversation = null;
+    _messages = [];
+    _lastError = null;
     _scope = scope;
     notifyListeners();
   }
 
   Future<void> openConversation(Conversation conversation) async {
+    if (_sending) return;
+    final messages = await _chatDatasource.listMessages(conversation.id);
+    if (_sending) return;
     _activeConversation = conversation;
-    _messages = await _chatDatasource.listMessages(conversation.id);
+    _messages = messages;
     if (conversation.documentIds.isNotEmpty) {
       _scope = ChatScope.documents(conversation.title, conversation.documentIds);
     } else {
@@ -83,6 +90,7 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<void> startNewConversation() async {
+    if (_sending) return;
     _activeConversation = null;
     _messages = [];
     _lastError = null;
@@ -90,12 +98,20 @@ class ChatProvider extends ChangeNotifier {
   }
 
   /// Sends a question through the RAG pipeline and stores both turns.
-  Future<void> send(String text) async {
+  Future<void> send(String text, {AiTask task = AiTask.questionAnswering}) async {
     final question = text.trim();
     if (question.isEmpty || _sending) return;
+    if (!_scope.entireLibrary && _scope.documentIds.isEmpty) {
+      _lastError = 'The selected collection is empty. Add documents before asking questions.';
+      notifyListeners();
+      return;
+    }
 
     _lastError = null;
-
+    _sending = true;
+    notifyListeners();
+    try {
+    final requestScope = _scope;
     // Create or reuse the conversation.
     var conversation = _activeConversation;
     if (conversation == null) {
@@ -121,10 +137,8 @@ class ChatProvider extends ChangeNotifier {
     );
     await _chatDatasource.insertMessage(userMessage);
     _messages = [..._messages, userMessage];
-    _sending = true;
     notifyListeners();
 
-    try {
       final config = _settings.aiConfig;
       final factory = AiServiceFactory(_libraryDatasource);
       final rag = factory.createRagService(config);
@@ -137,6 +151,7 @@ class ChatProvider extends ChangeNotifier {
 
       // Give the model brief conversation context (last few turns).
       final history = _messages
+          .where((m) => m.id != userMessage.id)
           .where((m) => m.role == MessageRole.user || m.role == MessageRole.assistant)
           .toList()
           .reversed
@@ -148,9 +163,9 @@ class ChatProvider extends ChangeNotifier {
 
       final answer = await rag.answer(
         question: question,
-        scope: _scope.toRagScope(),
+        scope: requestScope.toRagScope(),
         config: config,
-        task: AiTask.questionAnswering,
+        task: task,
         conversationContext: history,
       );
 
@@ -174,6 +189,7 @@ class ChatProvider extends ChangeNotifier {
       );
       await _chatDatasource.updateConversation(conversation);
 
+      _activeConversation = conversation;
       _messages = [..._messages, assistantMessage];
       _conversations = await _chatDatasource.listConversations();
     } on DocuMindException catch (e) {
@@ -188,6 +204,7 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<void> deleteConversation(String id) async {
+    if (_sending) return;
     await _chatDatasource.deleteConversation(id);
     if (_activeConversation?.id == id) {
       _activeConversation = null;

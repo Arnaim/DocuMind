@@ -1,6 +1,7 @@
 import '../core/constants/app_constants.dart';
 import '../core/utils/text_utils.dart';
 import '../data/datasources/app_database.dart';
+import '../data/datasources/lexical_fallback.dart';
 import '../data/datasources/library_datasource.dart';
 import '../data/models/models.dart';
 import 'ai_provider.dart';
@@ -78,7 +79,7 @@ class RagService {
     String? instructionOverride,
     List<String> conversationContext = const [],
   }) async {
-    final retrieved = await retrieve(question: question, scope: scope);
+    final retrieved = await retrieve(question: question, scope: scope, task: task);
 
     if (retrieved.isEmpty) {
       return RagAnswer(
@@ -131,6 +132,7 @@ class RagService {
   Future<List<RetrievedChunk>> retrieve({
     required String question,
     required RagScope scope,
+    AiTask task = AiTask.questionAnswering,
   }) async {
     final docs = await _resolveDocuments(scope);
     if (docs.isEmpty) return const [];
@@ -145,7 +147,7 @@ class RagService {
     // 2. Semantic candidates via local cosine over stored vectors.
     var semantic = <RetrievedChunk>[];
     if (_embeddings != null) {
-      final queryVec = await _embeddings.embedQuery(question);
+      final queryVec = await _embeddings.embedQuery(question).timeout(const Duration(seconds: 15), onTimeout: () => null);
       if (queryVec != null && queryVec.isNotEmpty) {
         semantic = await _vectorSearch(queryVec, docIds);
       }
@@ -173,6 +175,23 @@ class RagService {
 
     final merged = byId.values.toList()
       ..sort((a, b) => b.score.compareTo(a.score));
+    // Broad document tasks should work even when the prompt contains no
+    // literal document terms. Sample bounded passages across the scope.
+    if (task != AiTask.questionAnswering) {
+      final candidates = <RetrievedChunk>[];
+      final perDoc = (AppConstants.ragContextChunks ~/ docs.length).clamp(1, AppConstants.ragContextChunks);
+      for (final doc in docs.take(AppConstants.ragContextChunks)) {
+        final chunks = await _datasource.getChunksForDocument(doc.id);
+        if (chunks.isEmpty) continue;
+        final count = perDoc.clamp(1, chunks.length);
+        for (var i = 0; i < count; i++) {
+          final position = count == 1 ? 0 : (i * (chunks.length - 1) / (count - 1)).round();
+          candidates.add(RetrievedChunk(chunk: chunks[position], document: doc, score: 0.5));
+        }
+      }
+      final seen = <String>{};
+      merged.replaceRange(0, merged.length, [...candidates, ...merged].where((r) => seen.add(r.chunk.id)).toList());
+    }
 
     // 4. Trim to the context budget.
     final result = <RetrievedChunk>[];
@@ -188,12 +207,12 @@ class RagService {
 
   Future<List<Document>> _resolveDocuments(RagScope scope) async {
     if (scope.entireLibrary) {
-      return _datasource.listDocuments();
+      return (await _datasource.listDocuments()).where((d) => d.status == ProcessingStatus.ready).toList();
     }
     final docs = <Document>[];
     for (final id in scope.documentIds) {
       final d = await _datasource.getDocument(id);
-      if (d != null) docs.add(d);
+      if (d != null && d.status == ProcessingStatus.ready) docs.add(d);
     }
     return docs;
   }
@@ -202,16 +221,18 @@ class RagService {
       String question, Set<String> docIds) async {
     final db = await AppDatabase.open();
     final ftsQuery = sanitizeFtsQuery(question);
-    if (ftsQuery.isEmpty) return const [];
+    final useFts = await AppDatabase.hasFts5(db) && ftsQuery.isNotEmpty;
 
-    final rows = await db.rawQuery('''
+    final ids = docIds.toList();
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final rows = useFts ? await db.rawQuery('''
       SELECT c.id, c.document_id, rank
       FROM chunks_fts f
       JOIN chunks c ON c.rowid = f.rowid
-      WHERE chunks_fts MATCH ?
+      WHERE chunks_fts MATCH ? AND c.document_id IN ($placeholders)
       ORDER BY rank
       LIMIT ?
-    ''', [ftsQuery, AppConstants.ftsCandidateCount]);
+    ''', [ftsQuery, ...ids, AppConstants.ftsCandidateCount]) : await fallbackLexicalRows(db, question, limit: AppConstants.ftsCandidateCount, documentIds: docIds);
 
     final scores = <String, double>{};
     for (final row in rows) {
@@ -219,7 +240,7 @@ class RagService {
       if (!docIds.contains(docId)) continue;
       // rank is negative BM25 (more negative = better); normalize crudely.
       final rank = (row['rank'] as num?)?.toDouble() ?? -1;
-      scores[row['id'] as String] = 1.0 / (1.0 + rank.abs() * 0.05);
+      scores[row['id'] as String] = 1.0 + rank.abs() * 0.05;
     }
     if (scores.isEmpty) return const [];
 
@@ -240,7 +261,7 @@ class RagService {
 
   Future<List<RetrievedChunk>> _vectorSearch(
       List<double> queryVec, Set<String> docIds) async {
-    final rows = await _datasource.loadEmbeddings(docIds.toList());
+    final rows = await _datasource.loadEmbeddings(docIds.toList(), model: _provider.id);
     final best = <({String chunkId, String docId, double score})>[];
     for (final row in rows) {
       final score = EmbeddingService.cosine(queryVec, row.vector);

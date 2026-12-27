@@ -20,14 +20,17 @@ abstract class OpenAiCompatibleProvider implements AiProvider {
 
   @override
   Future<AiResponse> complete(AiRequest request, AiConfig config) async {
-    final base = config.baseUrl?.trim() ?? defaultBaseUrl();
+    final base = completionBase(config);
+    if (kind == AiProviderKind.cloud && (config.apiKey?.trim().isEmpty ?? true)) {
+      throw AiProviderException('API key required.', hint: 'Configure your provider in Settings.');
+    }
     final url = base.endsWith('/chat/completions')
         ? base
         : '${base.replaceAll(RegExp(r'/+$'), '')}/chat/completions';
 
     final headers = <String, String>{
       'Content-Type': 'application/json',
-      if (config.apiKey?.isNotEmpty == true) 'Authorization': 'Bearer ${config.apiKey}',
+      if (kind == AiProviderKind.cloud && config.apiKey?.isNotEmpty == true) 'Authorization': 'Bearer ${config.apiKey}',
     };
 
     final body = jsonEncode({
@@ -51,7 +54,7 @@ abstract class OpenAiCompatibleProvider implements AiProvider {
             body: response.body);
       }
 
-      final json = jsonDecode(response.body) as Map<String, Object?>;
+      final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, Object?>;
       final choices = json['choices'] as List?;
       if (choices == null || choices.isEmpty) {
         throw AiProviderException(
@@ -78,12 +81,15 @@ abstract class OpenAiCompatibleProvider implements AiProvider {
         '$displayName did not respond in time.',
         hint: 'Try a shorter question or a smaller document scope.',
       );
-    } on http.ClientException catch (e) {
+    } on DocuMindException {
+      rethrow;
+    } catch (e) {
       throw mapAiError(e, providerName: displayName);
     }
   }
 
   String defaultBaseUrl();
+  String completionBase(AiConfig config) => defaultBaseUrl();
 }
 
 /// OpenRouter — one key, hundreds of models, cheap free tier.
@@ -160,13 +166,21 @@ class OllamaProvider extends OpenAiCompatibleProvider {
   @override
   String defaultBaseUrl() => 'http://localhost:11434/v1';
 
+  String _host(AiConfig config) {
+    final raw = config.baseUrl?.trim() ?? '';
+    final value = raw.isEmpty ? 'http://localhost:11434' : raw;
+    return value.replaceAll(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/v1(?:/chat/completions)?$'), '');
+  }
+
+  @override
+  String completionBase(AiConfig config) => '${_host(config)}/v1';
+
   /// Ollama-native embeddings endpoint (/api/embeddings), used for local
   /// semantic search. Returns null on any failure so retrieval degrades to
   /// lexical-only instead of erroring.
   @override
   Future<List<double>?> embed(String text, AiConfig config) async {
-    final base = config.baseUrl?.trim().replaceAll(RegExp(r'/+$'), '');
-    if (base == null || base.isEmpty) return null;
+    final base = _host(config);
     try {
       final response = await client
           .post(
@@ -176,7 +190,7 @@ class OllamaProvider extends OpenAiCompatibleProvider {
           )
           .timeout(AppConstants.aiRequestTimeout);
       if (response.statusCode != 200) return null;
-      final json = jsonDecode(response.body) as Map<String, Object?>;
+      final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, Object?>;
       final values = json['embedding'] as List?;
       if (values == null) return null;
       return values.map((v) => (v as num).toDouble()).toList();
