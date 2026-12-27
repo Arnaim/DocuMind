@@ -79,7 +79,7 @@ class RagService {
     String? instructionOverride,
     List<String> conversationContext = const [],
   }) async {
-    final retrieved = await retrieve(question: question, scope: scope);
+    final retrieved = await retrieve(question: question, scope: scope, task: task);
 
     if (retrieved.isEmpty) {
       return RagAnswer(
@@ -132,6 +132,7 @@ class RagService {
   Future<List<RetrievedChunk>> retrieve({
     required String question,
     required RagScope scope,
+    AiTask task = AiTask.questionAnswering,
   }) async {
     final docs = await _resolveDocuments(scope);
     if (docs.isEmpty) return const [];
@@ -174,6 +175,23 @@ class RagService {
 
     final merged = byId.values.toList()
       ..sort((a, b) => b.score.compareTo(a.score));
+    // Broad document tasks should work even when the prompt contains no
+    // literal document terms. Sample bounded passages across the scope.
+    if (task != AiTask.questionAnswering) {
+      final candidates = <RetrievedChunk>[];
+      final perDoc = (AppConstants.ragContextChunks ~/ docs.length).clamp(1, AppConstants.ragContextChunks);
+      for (final doc in docs.take(AppConstants.ragContextChunks)) {
+        final chunks = await _datasource.getChunksForDocument(doc.id);
+        if (chunks.isEmpty) continue;
+        final count = perDoc.clamp(1, chunks.length);
+        for (var i = 0; i < count; i++) {
+          final position = count == 1 ? 0 : (i * (chunks.length - 1) / (count - 1)).round();
+          candidates.add(RetrievedChunk(chunk: chunks[position], document: doc, score: 0.5));
+        }
+      }
+      final seen = <String>{};
+      merged.replaceRange(0, merged.length, [...candidates, ...merged].where((r) => seen.add(r.chunk.id)).toList());
+    }
 
     // 4. Trim to the context budget.
     final result = <RetrievedChunk>[];
