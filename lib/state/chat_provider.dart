@@ -118,6 +118,9 @@ class ChatProvider extends ChangeNotifier {
     }
 
     _lastError = null;
+    final normalized = question.toLowerCase();
+    if (task == AiTask.questionAnswering && (normalized.startsWith('summarize') || normalized.startsWith('summarise') || normalized.startsWith('give me a summary'))) task = AiTask.summarization;
+    var stage = 'saving the question';
     _sending = true;
     notifyListeners();
     try {
@@ -149,6 +152,7 @@ class ChatProvider extends ChangeNotifier {
     _messages = [..._messages, userMessage];
     notifyListeners();
 
+      stage = 'reading indexed documents and contacting the provider';
       final config = _settings.aiConfig;
       final factory = AiServiceFactory(_libraryDatasource);
       final rag = factory.createRagService(config);
@@ -179,6 +183,7 @@ class ChatProvider extends ChangeNotifier {
         conversationContext: history,
       );
 
+      stage = 'saving the answer';
       final assistantMessage = Message(
         id: _uuid.v4(),
         conversationId: conversation.id,
@@ -205,8 +210,9 @@ class ChatProvider extends ChangeNotifier {
     } on DocuMindException catch (e) {
       _lastError = e.hint == null ? e.message : '${e.message}\n${e.hint}';
     } catch (e) {
-      _lastError =
-          'The AI request failed unexpectedly. Your message is saved — try sending it again.';
+      // Never log document text, prompt bodies or credentials.
+      debugPrint('DocuMind chat failure at $stage: ${e.runtimeType}');
+      _lastError = 'Could not finish $stage (${e.runtimeType}). Open Settings and test the AI connection; if it succeeds, re-process the document and retry.';
     } finally {
       _sending = false;
       notifyListeners();
