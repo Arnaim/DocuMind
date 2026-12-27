@@ -148,7 +148,7 @@ class LibraryProvider extends ChangeNotifier {
       // optional cloud embedding provider processes document chunks.
       _progress.remove(doc.id);
       await refresh();
-      unawaited(_embedAndRefresh(doc.id));
+      // Cloud embeddings are opt-in from Settings; importing never sends text.
     } catch (e) {
       _progress[doc.id] = PipelineProgress(
         stage: 'Failed',
@@ -160,11 +160,6 @@ class LibraryProvider extends ChangeNotifier {
       _processingIds.remove(doc.id);
       notifyListeners();
     }
-  }
-
-  Future<void> _embedAndRefresh(String id) async {
-    await _tryEmbedDocument(id);
-    await refresh();
   }
 
   /// Best-effort embedding of a document's chunks (semantic search). Fails
@@ -182,8 +177,9 @@ class LibraryProvider extends ChangeNotifier {
       final chunks = await _datasource.getChunksForDocument(documentId);
       var count = 0;
       for (final chunk in chunks) {
+        if (_settings.aiConfig != config) break;
         final vector = await provider.embed(chunk.text, config).timeout(const Duration(seconds: 30));
-        if (vector == null) break;
+        if (vector == null || vector.isEmpty || _settings.aiConfig != config) break;
         await _datasource.insertEmbedding(
           chunkId: chunk.id,
           documentId: documentId,
@@ -205,7 +201,9 @@ class LibraryProvider extends ChangeNotifier {
 
   /// Re-embeds every document (Settings action, after changing provider/key).
   Future<void> reindexEmbeddings() async {
-    for (final doc in _documents) {
+    final config = _settings.aiConfig;
+    for (final doc in List<Document>.of(_documents)) {
+      if (_settings.aiConfig != config) break;
       await _tryEmbedDocument(doc.id);
     }
     await refresh();
