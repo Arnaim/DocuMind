@@ -23,6 +23,18 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+  bool _offlineDismissed = false;
+
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.offline != widget.offline) _offlineDismissed = false;
+  }
+
+  void _navigate(int i) {
+    setState(() => _index = i);
+    if (i == 0) context.read<HomeProvider>().refresh();
+  }
 
   @override
   void initState() {
@@ -38,25 +50,25 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final screens = const [
-      HomeScreen(),
-      LibraryScreen(),
-      SearchScreen(),
-      ChatScreen(),
-      SettingsScreen(),
+    final screens = [
+      HomeScreen(onNavigate: _navigate),
+      const LibraryScreen(),
+      const SearchScreen(),
+      const ChatScreen(),
+      const SettingsScreen(),
     ];
 
     return Scaffold(
       body: Column(
         children: [
-          if (widget.offline)
-            OfflineBanner(onDismiss: () => setState(() {})),
+          if (widget.offline && !_offlineDismissed)
+            SafeArea(bottom: false, child: OfflineBanner(onDismiss: () => setState(() => _offlineDismissed = true))),
           Expanded(child: screens[_index]),
         ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: _navigate,
         height: 68,
         destinations: const [
           NavigationDestination(
@@ -123,7 +135,7 @@ class OfflineBanner extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Browse · Search · Read — AI answers need internet.',
+                      'Browse · Search · Read — cloud AI needs internet.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
