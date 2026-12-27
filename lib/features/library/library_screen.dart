@@ -81,7 +81,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: library.documents.isEmpty ? null : FloatingActionButton.extended(
         onPressed: library.importing ? null : () => _importFiles(context),
         icon: const Icon(Icons.post_add_rounded),
         label: const Text('Add documents'),
@@ -129,9 +129,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         icon: Icons.auto_stories_rounded,
                         title: 'A shelf waiting for books',
                         subtitle:
-                            'Import a PDF, Word file, Markdown or plain text document. Everything stays on this device.',
+                            'Import a PDF, Word file, Markdown or plain text document. Imports are processed locally.',
                         action: FilledButton.icon(
-                          onPressed: () => _importFiles(context),
+                          onPressed: library.importing ? null : () => _importFiles(context),
                           icon: const Icon(Icons.post_add_rounded),
                           label: const Text('Add documents'),
                         ),
