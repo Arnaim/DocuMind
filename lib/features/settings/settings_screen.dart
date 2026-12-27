@@ -20,11 +20,15 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _apiKeyController = TextEditingController();
   final _baseUrlController = TextEditingController();
+  final _modelController = TextEditingController();
+  String? _loadedProvider;
+  bool _reindexing = false;
 
   @override
   void dispose() {
     _apiKeyController.dispose();
     _baseUrlController.dispose();
+    _modelController.dispose();
     super.dispose();
   }
 
@@ -33,12 +37,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final settings = context.watch<SettingsProvider>();
     final config = settings.aiConfig;
 
-    // Keep controllers in sync when switching providers.
-    if (_apiKeyController.text != (config.apiKey ?? '') &&
-        (!_apiKeyController.text.isNotEmpty || config.apiKey != null)) {
+    if (_loadedProvider != config.providerId) {
+      _loadedProvider = config.providerId;
       _apiKeyController.text = config.apiKey ?? '';
+      _baseUrlController.text = config.baseUrl ?? '';
+      _modelController.text = config.model;
     }
-    _baseUrlController.text = config.baseUrl ?? '';
 
     final c = context.docColors;
     return Scaffold(
@@ -84,16 +88,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               children: [
                 DropdownButtonFormField<String>(
-                  initialValue: config.model,
+                  key: ValueKey('${config.providerId}:${config.model}'),
+                  initialValue: config.model, 
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Model'),
-                  items: _modelsFor(config.providerId)
+                  items: {..._modelsFor(config.providerId), config.model}
                       .map((m) => DropdownMenuItem(value: m, child: Text(m)))
                       .toList(),
                   onChanged: (m) {
                     if (m != null) {
+                      _modelController.text = m;
                       settings.updateAiConfig(config.copyWith(model: m));
                     }
                   },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _modelController,
+                  decoration: InputDecoration(labelText: 'Custom model ID', suffixIcon: IconButton(icon: const Icon(Icons.save_outlined), onPressed: () async {
+                    final model = _modelController.text.trim();
+                    if (model.isNotEmpty) await settings.updateAiConfig(config.copyWith(model: model));
+                  })),
                 ),
                 const SizedBox(height: 10),
                 if (config.providerId != 'ollama')
@@ -104,9 +119,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       labelText: 'API key (stored on this device only)',
                       suffixIcon: IconButton(
                         icon: const Icon(Icons.save_outlined),
-                        onPressed: () {
-                          settings.updateAiConfig(
+                        onPressed: () async {
+                          await settings.updateAiConfig(
                               config.copyWith(apiKey: _apiKeyController.text.trim()));
+                          if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                               content: Text('API key saved locally.')));
                         },
@@ -116,8 +132,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (config.providerId == 'ollama')
                   TextField(
                     controller: _baseUrlController,
-                    decoration: const InputDecoration(
-                      labelText: 'Ollama server URL (e.g. http://192.168.1.20:11434)',
+                    decoration: InputDecoration(
+                      labelText: 'Ollama server URL',
+                      hintText: 'http://192.168.1.20:11434',
+                      suffixIcon: IconButton(icon: const Icon(Icons.save_outlined), onPressed: () => settings.updateAiConfig(config.copyWith(baseUrl: _baseUrlController.text.trim()))),
                     ),
                     onSubmitted: (v) {
                       settings.updateAiConfig(config.copyWith(baseUrl: v.trim()));
@@ -167,12 +185,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('Rebuild semantic index'),
               subtitle:
                   const Text('Re-embed all documents with the current provider'),
-              onTap: () async {
+              onTap: _reindexing ? null : () async {
                 final lib = context.read<LibraryProvider>();
-                await lib.reindexEmbeddings();
+                final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Rebuild semantic index?'), content: Text(config.providerId == 'ollama' ? 'Document chunks will be sent to your configured Ollama server.' : 'Document chunks will be sent to the configured cloud provider. This is optional; local keyword search already works.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue'))]));
+                if (confirmed != true || !mounted) return;
+                setState(() => _reindexing = true);
+                try { await lib.reindexEmbeddings(); } finally { if (mounted) setState(() => _reindexing = false); }
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Semantic index rebuilt.')),
+                    const SnackBar(content: Text('Semantic indexing attempt finished. Local search remains available.')),
                   );
                 }
               },
@@ -208,11 +229,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'phi3.5',
         ],
       _ => const [
-          'gemini-2.0-flash',
-          'gemini-2.0-flash-lite',
-          'gemini-1.5-flash',
-          'gemini-1.5-flash-8b',
-          'gemini-1.5-pro',
+          'gemini-3.5-flash-lite',
+          'gemini-3.8-flash',
         ],
     };
   }
@@ -220,16 +238,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _switchProvider(BuildContext context, String? providerId) {
     if (providerId == null) return;
     final settings = context.read<SettingsProvider>();
+    if (providerId == settings.aiConfig.providerId) return;
     final model = switch (providerId) {
       'openrouter' => 'google/gemini-2.0-flash-001',
       'ollama' => 'llama3.2',
-      _ => 'gemini-2.0-flash',
+      _ => 'gemini-3.5-flash-lite',
     };
     settings.updateAiConfig(AiConfig(
       providerId: providerId,
       model: model,
-      apiKey: settings.aiConfig.apiKey,
-      baseUrl: settings.aiConfig.baseUrl,
+      apiKey: providerId == 'ollama' ? null : settings.savedKeyFor(providerId),
+      baseUrl: null,
     ));
   }
 }
@@ -289,8 +308,8 @@ class _PrivacyCard extends StatelessWidget {
               'When you ask the AI a question:\n'
               '• Your question and the few most relevant retrieved passages are sent to the active AI provider.\n'
               '• Whole documents are never uploaded; only the context needed to answer.\n'
-              '• Embeddings and vector search are computed on-device.\n\n'
-              'To stop sharing any text with a cloud provider, switch to Ollama (local) or simply don\'t ask new questions while offline.',
+              '• Vector search is local. Explicitly rebuilding semantic embeddings may send document chunks to your configured cloud provider.\n\n'
+              'To stop sharing any text with a cloud provider, switch to Ollama (local) or avoid cloud AI requests and semantic indexing.',
               style: TextStyle(height: 1.45),
             ),
           ],
