@@ -80,6 +80,15 @@ class LibraryProvider extends ChangeNotifier {
 
   // ---- Loading -----------------------------------------------------------------
 
+  Future<void> initialize() async {
+    try {
+      await _datasource.markInterruptedImports();
+    } catch (e) {
+      debugPrint('Could not recover interrupted imports: ${e.runtimeType}');
+    }
+    await refresh();
+  }
+
   Future<void> refresh() async {
     _loading = true;
     notifyListeners();
