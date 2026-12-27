@@ -174,6 +174,8 @@ class MessageList extends StatelessWidget {
     final messages = chat.messages;
     return Column(
       children: [
+        if (chat.notice != null)
+          Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: Row(children: [Expanded(child: Text(chat.notice!, style: Theme.of(context).textTheme.bodySmall)), IconButton(tooltip: 'Dismiss notice', onPressed: chat.clearNotice, icon: const Icon(Icons.close))])),
         if (chat.lastError != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -605,15 +607,16 @@ class _ChatInputBarState extends State<ChatInputBar> {
             const SizedBox(width: 10),
             Container(
               decoration: BoxDecoration(
-                color: chat.sending ? c.outline : c.coral,
+                color: chat.sending && !chat.canCancel ? c.outline : c.coral,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: IconButton(
+                tooltip: chat.sending ? 'Cancel AI request' : 'Send message',
                 onPressed: chat.sending
-                    ? null
+                    ? (chat.canCancel ? chat.cancelSend : null)
                     : () => _send(chat),
-                icon: Icon(Icons.arrow_upward_rounded,
-                    color: chat.sending ? c.plum.withValues(alpha: 0.4) : c.onAccent),
+                icon: Icon(chat.sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                    color: c.onAccent),
               ),
             ),
           ],
