@@ -622,24 +622,35 @@ class ChatWorkspaceScreen extends StatelessWidget {
 }
 
 /// Conversation history view opened from Home recents.
-class ConversationViewScreen extends StatelessWidget {
+class ConversationViewScreen extends StatefulWidget {
   final String conversationId;
   const ConversationViewScreen({super.key, required this.conversationId});
 
   @override
-  Widget build(BuildContext context) {
+  State<ConversationViewScreen> createState() => _ConversationViewScreenState();
+}
+
+class _ConversationViewScreenState extends State<ConversationViewScreen> {
+  bool _loading = true;
+  bool _opened = false;
+
+  @override
+  void initState() {
+    super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!context.mounted) return;
-      final chat = context.read<ChatProvider>();
-      final target = chat.conversations
-          .where((c) => c.id == conversationId)
-          .cast<Conversation?>()
-          .firstOrNull;
-      if (target != null) await chat.openConversation(target);
+      if (!mounted) return;
+      final opened = await context.read<ChatProvider>().openConversationById(widget.conversationId);
+      if (mounted) setState(() { _loading = false; _opened = opened; });
     });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
-      body: const MessageList(),
-      bottomNavigationBar: ChatInputBar(),
+      appBar: AppBar(title: const Text('Conversation')),
+      body: _loading ? const Center(child: CircularProgressIndicator())
+          : _opened ? const MessageList() : const Center(child: Text('Conversation unavailable.')),
+      bottomNavigationBar: _opened ? const ChatInputBar() : null,
     );
   }
 }
