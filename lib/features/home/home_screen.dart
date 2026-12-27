@@ -262,7 +262,7 @@ class _StatPill extends StatelessWidget {
           Text(value,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(color: color)),
           const SizedBox(width: 5),
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          Flexible(child: Text(label, style: Theme.of(context).textTheme.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis)),
         ],
       ),
     );
