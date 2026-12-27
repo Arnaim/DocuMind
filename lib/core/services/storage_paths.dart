@@ -11,6 +11,11 @@ class StoragePaths {
   static Directory? _documentsDir;
   static Directory? _cacheDir;
 
+  /// Test hook: use a temporary private document directory.
+  static void useDocumentsDirectoryForTests(Directory? directory) {
+    _documentsDir = directory;
+  }
+
   static Future<Directory> documentsDir() async {
     if (_documentsDir != null) return _documentsDir!;
     final base = await getApplicationSupportDirectory();
