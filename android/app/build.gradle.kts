@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -64,7 +66,7 @@ flutter {
      doLast {
          val target = brandingResources.get().file("mipmap-nodpi/documind_launcher.webp").asFile
          target.parentFile.mkdirs()
-         target.writeBytes(java.util.Base64.getMimeDecoder().decode(launcherSource.readText()))
+         target.writeBytes(Base64.getMimeDecoder().decode(launcherSource.readText()))
      }
  }
  android.sourceSets.getByName("main").res.srcDir(brandingResources)
