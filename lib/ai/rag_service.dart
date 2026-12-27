@@ -1,7 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../core/constants/app_constants.dart';
-import '../core/errors/app_exceptions.dart';
 import '../core/utils/text_utils.dart';
 import '../data/datasources/app_database.dart';
 import '../data/datasources/lexical_fallback.dart';
@@ -119,9 +118,6 @@ class RagService {
     userBuffer.writeln();
     userBuffer.writeln(context);
 
-    if (_provider.kind == AiProviderKind.cloud && (config.apiKey?.trim().isEmpty ?? true)) {
-      throw AiProviderException('No API key configured for ${_provider.displayName}.', hint: 'Save your API key and test the connection in Settings.');
-    }
     final response = await _provider.complete(
       AiRequest(
         systemPrompt: system,
@@ -188,7 +184,7 @@ class RagService {
       ..sort((a, b) => b.score.compareTo(a.score));
     // Broad document tasks should work even when the prompt contains no
     // literal document terms. Sample bounded passages across the scope.
-    if (task != AiTask.questionAnswering || merged.isEmpty) {
+    if (task != AiTask.questionAnswering) {
       final candidates = <RetrievedChunk>[];
       final perDoc = (AppConstants.ragContextChunks ~/ docs.length).clamp(1, AppConstants.ragContextChunks);
       for (final doc in docs.take(AppConstants.ragContextChunks)) {
