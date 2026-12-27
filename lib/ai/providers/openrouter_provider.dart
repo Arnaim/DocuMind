@@ -169,7 +169,11 @@ class OllamaProvider extends OpenAiCompatibleProvider {
   String _host(AiConfig config) {
     final raw = config.baseUrl?.trim() ?? '';
     final value = raw.isEmpty ? 'http://localhost:11434' : raw;
-    return value.replaceAll(RegExp(r'/+
+    return value.replaceAll(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/v1(?:/chat/completions)?$'), '');
+  }
+
+  @override
+  String completionBase(AiConfig config) => '${_host(config)}/v1';
 
   /// Ollama-native embeddings endpoint (/api/embeddings), used for local
   /// semantic search. Returns null on any failure so retrieval degrades to
@@ -186,65 +190,7 @@ class OllamaProvider extends OpenAiCompatibleProvider {
           )
           .timeout(AppConstants.aiRequestTimeout);
       if (response.statusCode != 200) return null;
-      final json = jsonDecode(response.body) as Map<String, Object?>;
-      final values = json['embedding'] as List?;
-      if (values == null) return null;
-      return values.map((v) => (v as num).toDouble()).toList();
-    } catch (_) {
-      return null;
-    }
-  }
-}
-), '').replaceFirst(RegExp(r'/v1(?:/chat/completions)?
-
-  /// Ollama-native embeddings endpoint (/api/embeddings), used for local
-  /// semantic search. Returns null on any failure so retrieval degrades to
-  /// lexical-only instead of erroring.
-  @override
-  Future<List<double>?> embed(String text, AiConfig config) async {
-    final base = config.baseUrl?.trim().replaceAll(RegExp(r'/+$'), '');
-    if (base == null || base.isEmpty) return null;
-    try {
-      final response = await client
-          .post(
-            Uri.parse('$base/api/embeddings'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'model': 'nomic-embed-text', 'prompt': text}),
-          )
-          .timeout(AppConstants.aiRequestTimeout);
-      if (response.statusCode != 200) return null;
-      final json = jsonDecode(response.body) as Map<String, Object?>;
-      final values = json['embedding'] as List?;
-      if (values == null) return null;
-      return values.map((v) => (v as num).toDouble()).toList();
-    } catch (_) {
-      return null;
-    }
-  }
-}
-), '');
-  }
-
-  @override
-  String completionBase(AiConfig config) => '${_host(config)}/v1';
-
-  /// Ollama-native embeddings endpoint (/api/embeddings), used for local
-  /// semantic search. Returns null on any failure so retrieval degrades to
-  /// lexical-only instead of erroring.
-  @override
-  Future<List<double>?> embed(String text, AiConfig config) async {
-    final base = config.baseUrl?.trim().replaceAll(RegExp(r'/+$'), '');
-    if (base == null || base.isEmpty) return null;
-    try {
-      final response = await client
-          .post(
-            Uri.parse('$base/api/embeddings'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'model': 'nomic-embed-text', 'prompt': text}),
-          )
-          .timeout(AppConstants.aiRequestTimeout);
-      if (response.statusCode != 200) return null;
-      final json = jsonDecode(response.body) as Map<String, Object?>;
+      final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, Object?>;
       final values = json['embedding'] as List?;
       if (values == null) return null;
       return values.map((v) => (v as num).toDouble()).toList();
