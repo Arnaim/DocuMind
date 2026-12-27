@@ -69,13 +69,14 @@ class SearchProvider extends ChangeNotifier {
                c.page_number,
                c.section,
                c.position,
+               c.text AS full_text,
                snippet(chunks_fts, 0, '▸', '◂', '…', 24) AS snip,
                bm25(chunks_fts) AS rank,
                d.title AS doc_title
         FROM chunks_fts f
         JOIN chunks c ON c.rowid = f.rowid
         JOIN documents d ON d.id = c.document_id
-        WHERE chunks_fts MATCH ?
+        WHERE chunks_fts MATCH ? AND d.status = 'ready'
         ORDER BY rank
         LIMIT 50
       ''', [ftsQuery]) : await fallbackLexicalRows(db, q);
@@ -84,7 +85,7 @@ class SearchProvider extends ChangeNotifier {
       for (final row in rows) {
         final documentId = row['document_id'] as String;
         final document = await _documentFor(documentId);
-        if (document == null) continue;
+        if (document == null || document.status != ProcessingStatus.ready) continue;
         if (collectionId != null) {
           final inCollection = await _inCollection(documentId, collectionId, db);
           if (!inCollection) continue;
@@ -92,7 +93,7 @@ class SearchProvider extends ChangeNotifier {
         final chunk = Chunk(
           id: row['chunk_id'] as String,
           documentId: documentId,
-          text: row['snip'] as String? ?? '',
+          text: row['full_text'] as String? ?? row['snip'] as String? ?? '',
           pageNumber: row['page_number'] as int,
           section: row['section'] as String?,
           position: row['position'] as int,
@@ -102,7 +103,7 @@ class SearchProvider extends ChangeNotifier {
           chunk: chunk,
           document: document,
           snippet: row['snip'] as String? ?? '',
-          score: 1.0 / (1.0 + rank.abs() * 0.1),
+          score: 1.0 + rank.abs() * 0.1,
         ));
       }
 
