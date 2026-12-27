@@ -15,6 +15,7 @@ import '../../core/constants/app_constants.dart';
 /// references only.
 class AppDatabase {
   static Database? _db;
+  static Future<Database>? _opening;
 
   /// Test hook: replaces the singleton with the given database.
   static void useForTests(Database db) {
@@ -23,15 +24,26 @@ class AppDatabase {
 
   static Future<Database> open() async {
     if (_db != null) return _db!;
-    final db = await openDatabase(
+    final pending = _opening ??= _openDatabase();
+    try {
+      return _db = await pending;
+    } finally {
+      if (identical(_opening, pending)) _opening = null;
+    }
+  }
+
+  static Future<Database> _openDatabase() async {
+    return openDatabase(
       AppConstants.dbName,
       version: AppConstants.dbVersion,
-      onConfigure: (db) async => await db.execute('PRAGMA foreign_keys = ON'),
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        // WAL must be configured before the onCreate transaction starts.
+        await db.rawQuery('PRAGMA journal_mode = WAL');
+      },
       onCreate: _create,
       onUpgrade: _upgrade,
     );
-    _db = db;
-    return db;
   }
 
   /// Closes the database (used by tests).
@@ -49,8 +61,6 @@ class AppDatabase {
   }
 
   static Future<void> _create(Database db, int version) async {
-    await db.execute('PRAGMA journal_mode = WAL');
-
     await db.execute('''
       CREATE TABLE documents (
         id            TEXT PRIMARY KEY,
