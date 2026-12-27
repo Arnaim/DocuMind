@@ -146,7 +146,7 @@ class RagService {
     // 2. Semantic candidates via local cosine over stored vectors.
     var semantic = <RetrievedChunk>[];
     if (_embeddings != null) {
-      final queryVec = await _embeddings.embedQuery(question);
+      final queryVec = await _embeddings.embedQuery(question).timeout(const Duration(seconds: 15), onTimeout: () => null);
       if (queryVec != null && queryVec.isNotEmpty) {
         semantic = await _vectorSearch(queryVec, docIds);
       }
@@ -189,12 +189,12 @@ class RagService {
 
   Future<List<Document>> _resolveDocuments(RagScope scope) async {
     if (scope.entireLibrary) {
-      return _datasource.listDocuments();
+      return (await _datasource.listDocuments()).where((d) => d.status == ProcessingStatus.ready).toList();
     }
     final docs = <Document>[];
     for (final id in scope.documentIds) {
       final d = await _datasource.getDocument(id);
-      if (d != null) docs.add(d);
+      if (d != null && d.status == ProcessingStatus.ready) docs.add(d);
     }
     return docs;
   }
@@ -205,14 +205,16 @@ class RagService {
     final ftsQuery = sanitizeFtsQuery(question);
     final useFts = await AppDatabase.hasFts5(db) && ftsQuery.isNotEmpty;
 
+    final ids = docIds.toList();
+    final placeholders = List.filled(ids.length, '?').join(',');
     final rows = useFts ? await db.rawQuery('''
       SELECT c.id, c.document_id, rank
       FROM chunks_fts f
       JOIN chunks c ON c.rowid = f.rowid
-      WHERE chunks_fts MATCH ?
+      WHERE chunks_fts MATCH ? AND c.document_id IN ($placeholders)
       ORDER BY rank
       LIMIT ?
-    ''', [ftsQuery, AppConstants.ftsCandidateCount]) : await fallbackLexicalRows(db, question, limit: AppConstants.ftsCandidateCount, documentIds: docIds);
+    ''', [ftsQuery, ...ids, AppConstants.ftsCandidateCount]) : await fallbackLexicalRows(db, question, limit: AppConstants.ftsCandidateCount, documentIds: docIds);
 
     final scores = <String, double>{};
     for (final row in rows) {
@@ -220,7 +222,7 @@ class RagService {
       if (!docIds.contains(docId)) continue;
       // rank is negative BM25 (more negative = better); normalize crudely.
       final rank = (row['rank'] as num?)?.toDouble() ?? -1;
-      scores[row['id'] as String] = 1.0 / (1.0 + rank.abs() * 0.05);
+      scores[row['id'] as String] = 1.0 + rank.abs() * 0.05;
     }
     if (scores.isEmpty) return const [];
 
@@ -241,7 +243,7 @@ class RagService {
 
   Future<List<RetrievedChunk>> _vectorSearch(
       List<double> queryVec, Set<String> docIds) async {
-    final rows = await _datasource.loadEmbeddings(docIds.toList());
+    final rows = await _datasource.loadEmbeddings(docIds.toList(), model: _provider.id);
     final best = <({String chunkId, String docId, double score})>[];
     for (final row in rows) {
       final score = EmbeddingService.cosine(queryVec, row.vector);
