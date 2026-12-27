@@ -116,6 +116,7 @@ class LibraryRepository {
       }
 
       final chunked = await compute(_chunkDocument, extracted.plainText);
+      if (chunked.isEmpty) throw EmptyDocumentException();
       onProgress?.call(0.7, 'Chunking…');
 
       final chunks = <Chunk>[];
@@ -136,13 +137,17 @@ class LibraryRepository {
 
       final text = extracted.plainText;
       final pageCount = extracted.pageCount ?? _estimatePageCount(text);
-      await _datasource.updateDocument(doc.copyWith(
+      final current = await _datasource.getDocument(doc.id);
+      if (current == null) return;
+      await _datasource.updateDocument(current.copyWith(
         pageCount: pageCount,
         charCount: text.length,
         wordCount: Document.estimateWords(text.length),
         status: ProcessingStatus.ready,
         errorMessage: null,
+        hasEmbeddings: false,
       ));
+      await _datasource.updateDocumentStatus(doc.id, ProcessingStatus.ready, null);
       onProgress?.call(1.0, 'Ready');
     } on DocuMindException catch (e) {
       await _datasource.updateDocumentStatus(
