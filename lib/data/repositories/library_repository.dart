@@ -131,23 +131,12 @@ class LibraryRepository {
         ));
       }
 
-      await _datasource.deleteChunksForDocument(doc.id);
-      await _datasource.insertChunks(chunks);
       onProgress?.call(0.9, 'Indexing…');
-
       final text = extracted.plainText;
-      final pageCount = extracted.pageCount ?? _estimatePageCount(text);
-      final current = await _datasource.getDocument(doc.id);
-      if (current == null) return;
-      await _datasource.updateDocument(current.copyWith(
-        pageCount: pageCount,
+      await _datasource.replaceChunksAndMarkReady(doc.id, chunks,
+        pageCount: extracted.pageCount ?? _estimatePageCount(text),
         charCount: text.length,
-        wordCount: Document.estimateWords(text.length),
-        status: ProcessingStatus.ready,
-        errorMessage: null,
-        hasEmbeddings: false,
-      ));
-      await _datasource.updateDocumentStatus(doc.id, ProcessingStatus.ready, null);
+      );
       onProgress?.call(1.0, 'Ready');
     } on DocuMindException catch (e) {
       await _datasource.updateDocumentStatus(
@@ -212,7 +201,6 @@ class LibraryRepository {
       {void Function(double, String)? onProgress}) async {
     final doc = await _datasource.getDocument(id);
     if (doc == null) return;
-    await _datasource.deleteChunksForDocument(id);
     await processDocument(doc, onProgress: onProgress);
   }
 
