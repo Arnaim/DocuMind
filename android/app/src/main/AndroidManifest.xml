@@ -3,7 +3,7 @@
     <application
         android:label="DocuMind"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/documind_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"
