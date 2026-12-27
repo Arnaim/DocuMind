@@ -1,4 +1,4 @@
-import 'package:file_picker/file_picker.dart';
+import '../widgets/import_documents.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -315,27 +315,8 @@ class _QuickActions extends StatelessWidget {
     );
   }
 
-  Future<void> _addDocuments(BuildContext context) async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf', 'txt', 'md', 'docx'],
-      allowMultiple: true,
-    );
-    if (result == null || !context.mounted) return;
-    final paths = result.paths.whereType<String>().toList();
-    if (paths.isEmpty) return;
-    if (context.mounted) {
-      final count = await context.read<LibraryProvider>().importPickedFiles(paths);
-      if (context.mounted) {
-        await context.read<HomeProvider>().refresh();
-        if (count > 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Importing $count document${count == 1 ? '' : 's'}…')),
-          );
-        }
-      }
-    }
-  }
+  Future<void> _addDocuments(BuildContext context) =>
+      pickAndImportDocuments(context);
 }
 
 class _BigAction extends StatelessWidget {
