@@ -179,7 +179,7 @@ class AppTheme {
       surfaceContainer: c.goldSoft,
       surfaceContainerLow: c.pinkSoft,
       surfaceContainerLowest: c.surfaceWarm,
-      onSurfaceVariant: c.plum.withValues(alpha: 0.65),
+      onSurfaceVariant: c.plum.withValues(alpha: 0.80),
       outline: c.outline,
       outlineVariant: c.outline,
       inverseSurface: c.plum,
@@ -237,7 +237,8 @@ class AppTheme {
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide(color: c.lavender, width: 1.6),
         ),
-        hintStyle: TextStyle(color: c.plum.withValues(alpha: 0.45)),
+        hintStyle: TextStyle(color: c.plum.withValues(alpha: 0.68)),
+        helperStyle: TextStyle(color: c.plum.withValues(alpha: 0.80)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -382,7 +383,7 @@ class AppTheme {
       bodySmall: body.copyWith(
           fontSize: 12.5,
           height: 1.35,
-          color: ink.withValues(alpha: 0.72)),
+          color: ink.withValues(alpha: 0.82)),
       labelLarge: body.copyWith(
           fontSize: 13.5, fontWeight: FontWeight.w700, color: ink),
       labelMedium: body.copyWith(
@@ -392,7 +393,7 @@ class AppTheme {
           fontSize: 11,
           fontWeight: FontWeight.w600,
           letterSpacing: 0.3,
-          color: ink.withValues(alpha: 0.62)),
+          color: ink.withValues(alpha: 0.78)),
     );
   }
 }
