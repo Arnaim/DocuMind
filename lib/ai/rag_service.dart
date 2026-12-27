@@ -1,6 +1,7 @@
 import '../core/constants/app_constants.dart';
 import '../core/utils/text_utils.dart';
 import '../data/datasources/app_database.dart';
+import '../data/datasources/lexical_fallback.dart';
 import '../data/datasources/library_datasource.dart';
 import '../data/models/models.dart';
 import 'ai_provider.dart';
@@ -202,16 +203,16 @@ class RagService {
       String question, Set<String> docIds) async {
     final db = await AppDatabase.open();
     final ftsQuery = sanitizeFtsQuery(question);
-    if (ftsQuery.isEmpty) return const [];
+    final useFts = await AppDatabase.hasFts5(db) && ftsQuery.isNotEmpty;
 
-    final rows = await db.rawQuery('''
+    final rows = useFts ? await db.rawQuery('''
       SELECT c.id, c.document_id, rank
       FROM chunks_fts f
       JOIN chunks c ON c.rowid = f.rowid
       WHERE chunks_fts MATCH ?
       ORDER BY rank
       LIMIT ?
-    ''', [ftsQuery, AppConstants.ftsCandidateCount]);
+    ''', [ftsQuery, AppConstants.ftsCandidateCount]) : await fallbackLexicalRows(db, question, limit: AppConstants.ftsCandidateCount, documentIds: docIds);
 
     final scores = <String, double>{};
     for (final row in rows) {
