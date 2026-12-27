@@ -21,9 +21,9 @@ Future<List<Map<String, Object?>>> fallbackLexicalRows(
   args.add(limit);
   return db.rawQuery('''
     SELECT c.id, c.id AS chunk_id, c.document_id, c.page_number,
-           c.section, c.position, substr(c.text, 1, 240) AS snip, 0.0 AS rank
-    FROM chunks c
-    WHERE (${clauses.join(' OR ')})$scope
+           c.section, c.position, c.text AS full_text, substr(c.text, 1, 240) AS snip, 0.0 AS rank
+    FROM chunks c JOIN documents d ON d.id = c.document_id
+    WHERE d.status = 'ready' AND (${clauses.join(' OR ')})$scope
     ORDER BY c.document_id, c.position
     LIMIT ?
   ''', args);
