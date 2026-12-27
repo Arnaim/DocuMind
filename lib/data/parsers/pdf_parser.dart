@@ -54,17 +54,17 @@ class PdfParser implements DocumentParser {
       final buffer = StringBuffer();
       var extractedChars = 0;
 
+      final extractor = PdfTextExtractor(document);
       for (var i = 0; i < document.pages.count; i++) {
-        final pageText = PdfTextExtractor(document).extractText(startPageIndex: i);
+        final pageText = extractor.extractText(startPageIndex: i, endPageIndex: i);
         buffer.writeln('[page ${i + 1}]');
+        buffer.writeln();
         buffer.writeln(pageText);
         buffer.writeln();
         extractedChars += pageText.trim().length;
       }
 
       final pageCount = document.pages.count;
-      document.dispose();
-
       if (extractedChars < 20) {
         throw EmptyDocumentException();
       }
