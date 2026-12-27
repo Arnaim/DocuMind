@@ -98,9 +98,14 @@ class ChatProvider extends ChangeNotifier {
   }
 
   /// Sends a question through the RAG pipeline and stores both turns.
-  Future<void> send(String text) async {
+  Future<void> send(String text, {AiTask task = AiTask.questionAnswering}) async {
     final question = text.trim();
     if (question.isEmpty || _sending) return;
+    if (!_scope.entireLibrary && _scope.documentIds.isEmpty) {
+      _lastError = 'The selected collection is empty. Add documents before asking questions.';
+      notifyListeners();
+      return;
+    }
 
     _lastError = null;
     _sending = true;
@@ -160,7 +165,7 @@ class ChatProvider extends ChangeNotifier {
         question: question,
         scope: requestScope.toRagScope(),
         config: config,
-        task: AiTask.questionAnswering,
+        task: task,
         conversationContext: history,
       );
 
