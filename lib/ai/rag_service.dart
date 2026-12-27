@@ -1,4 +1,7 @@
+import 'package:sqflite/sqflite.dart';
+
 import '../core/constants/app_constants.dart';
+import '../core/errors/app_exceptions.dart';
 import '../core/utils/text_utils.dart';
 import '../data/datasources/app_database.dart';
 import '../data/datasources/lexical_fallback.dart';
@@ -79,6 +82,10 @@ class RagService {
     String? instructionOverride,
     List<String> conversationContext = const [],
   }) async {
+    final docs = await _resolveDocuments(scope);
+    if (docs.isEmpty) {
+      return const RagAnswer(answer: 'There are no ready documents in this scope. Import a document and wait until its status is Ready, then ask again.', citations: [], usedChunks: []);
+    }
     final retrieved = await retrieve(question: question, scope: scope, task: task);
 
     if (retrieved.isEmpty) {
@@ -112,6 +119,9 @@ class RagService {
     userBuffer.writeln();
     userBuffer.writeln(context);
 
+    if (_provider.kind == AiProviderKind.cloud && (config.apiKey?.trim().isEmpty ?? true)) {
+      throw AiProviderException('No API key configured for ${_provider.displayName}.', hint: 'Save your API key and test the connection in Settings.');
+    }
     final response = await _provider.complete(
       AiRequest(
         systemPrompt: system,
@@ -146,11 +156,12 @@ class RagService {
 
     // 2. Semantic candidates via local cosine over stored vectors.
     var semantic = <RetrievedChunk>[];
-    if (_embeddings != null) {
-      final queryVec = await _embeddings.embedQuery(question).timeout(const Duration(seconds: 15), onTimeout: () => null);
-      if (queryVec != null && queryVec.isNotEmpty) {
-        semantic = await _vectorSearch(queryVec, docIds);
-      }
+    if (_embeddings != null && docs.any((d) => d.hasEmbeddings)) {
+      // Semantic retrieval is optional; never fail a lexical request if its provider fails.
+      try {
+        final queryVec = await _embeddings.embedQuery(question).timeout(const Duration(seconds: 15), onTimeout: () => null);
+        if (queryVec != null && queryVec.isNotEmpty) semantic = await _vectorSearch(queryVec, docIds);
+      } catch (_) { /* continue with local keyword retrieval */ }
     }
 
     // 3. Merge: union by chunk id, score = max(lexical, semantic) with a
@@ -177,7 +188,7 @@ class RagService {
       ..sort((a, b) => b.score.compareTo(a.score));
     // Broad document tasks should work even when the prompt contains no
     // literal document terms. Sample bounded passages across the scope.
-    if (task != AiTask.questionAnswering) {
+    if (task != AiTask.questionAnswering || merged.isEmpty) {
       final candidates = <RetrievedChunk>[];
       final perDoc = (AppConstants.ragContextChunks ~/ docs.length).clamp(1, AppConstants.ragContextChunks);
       for (final doc in docs.take(AppConstants.ragContextChunks)) {
@@ -225,7 +236,9 @@ class RagService {
 
     final ids = docIds.toList();
     final placeholders = List.filled(ids.length, '?').join(',');
-    final rows = useFts ? await db.rawQuery('''
+    List<Map<String, Object?>> rows;
+    try {
+      rows = useFts ? await db.rawQuery('''
       SELECT c.id, c.document_id, rank
       FROM chunks_fts f
       JOIN chunks c ON c.rowid = f.rowid
@@ -233,6 +246,10 @@ class RagService {
       ORDER BY rank
       LIMIT ?
     ''', [ftsQuery, ...ids, AppConstants.ftsCandidateCount]) : await fallbackLexicalRows(db, question, limit: AppConstants.ftsCandidateCount, documentIds: docIds);
+    } on DatabaseException {
+      // Android SQLite versions differ in FTS support and rank behavior.
+      rows = await fallbackLexicalRows(db, question, limit: AppConstants.ftsCandidateCount, documentIds: docIds);
+    }
 
     final scores = <String, double>{};
     for (final row in rows) {
