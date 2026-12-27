@@ -78,6 +78,10 @@ class LibraryProvider extends ChangeNotifier {
   /// Fetches one document by id (null when missing/deleted).
   Future<Document?> getDocument(String id) => _repository.getDocument(id);
 
+  Future<int> chunkCount(String id) => _datasource.chunkCountForDocument(id);
+  Future<Chunk?> getChunk(String id, String chunkId) => _datasource.getChunk(id, chunkId);
+  Future<Chunk?> getChunkAt(String id, int index) => _datasource.getChunkAt(id, index);
+
   // ---- Loading -----------------------------------------------------------------
 
   Future<void> initialize() async {
