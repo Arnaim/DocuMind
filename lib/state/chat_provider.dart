@@ -36,6 +36,7 @@ class ChatProvider extends ChangeNotifier {
   final ChatDatasource _chatDatasource;
   final LibraryDatasource _libraryDatasource;
   final SettingsProvider _settings;
+  final RagService Function(AiConfig)? _ragBuilder;
   final _uuid = const Uuid();
 
   List<Conversation> _conversations = [];
@@ -49,9 +50,11 @@ class ChatProvider extends ChangeNotifier {
     required ChatDatasource chatDatasource,
     required LibraryDatasource libraryDatasource,
     required SettingsProvider settings,
+    RagService Function(AiConfig)? ragBuilder,
   })  : _chatDatasource = chatDatasource,
         _libraryDatasource = libraryDatasource,
-        _settings = settings;
+        _settings = settings,
+        _ragBuilder = ragBuilder;
 
   List<Conversation> get conversations => _conversations;
   Conversation? get activeConversation => _activeConversation;
@@ -155,7 +158,7 @@ class ChatProvider extends ChangeNotifier {
       stage = 'reading indexed documents and contacting the provider';
       final config = _settings.aiConfig;
       final factory = AiServiceFactory(_libraryDatasource);
-      final rag = factory.createRagService(config);
+      final rag = _ragBuilder?.call(config) ?? factory.createRagService(config);
       if (rag == null) {
         throw AiProviderException(
           'The AI provider is not configured.',
