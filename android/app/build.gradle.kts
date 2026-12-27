@@ -70,4 +70,6 @@ flutter {
      }
  }
  android.sourceSets.getByName("main").res.srcDir(brandingResources)
- tasks.named("preBuild").configure { dependsOn(generateDocuMindBranding) }
+ tasks.configureEach {
+     if (name == "preBuild") dependsOn(generateDocuMindBranding)
+ }
