@@ -80,12 +80,14 @@ class RagService {
     AiTask task = AiTask.questionAnswering,
     String? instructionOverride,
     List<String> conversationContext = const [],
+    bool Function()? isCancelled,
   }) async {
     final docs = await _resolveDocuments(scope);
     if (docs.isEmpty) {
       return const RagAnswer(answer: 'There are no ready documents in this scope. Import a document and wait until its status is Ready, then ask again.', citations: [], usedChunks: []);
     }
-    final retrieved = await retrieve(question: question, scope: scope, task: task);
+    final retrieved = await retrieve(question: question, scope: scope, task: task, isCancelled: isCancelled);
+    if (isCancelled?.call() == true) return const RagAnswer(answer: '', citations: [], usedChunks: []);
 
     if (retrieved.isEmpty) {
       return RagAnswer(
@@ -118,6 +120,7 @@ class RagService {
     userBuffer.writeln();
     userBuffer.writeln(context);
 
+    if (isCancelled?.call() == true) return const RagAnswer(answer: '', citations: [], usedChunks: []);
     final response = await _provider.complete(
       AiRequest(
         systemPrompt: system,
@@ -139,6 +142,7 @@ class RagService {
     required String question,
     required RagScope scope,
     AiTask task = AiTask.questionAnswering,
+    bool Function()? isCancelled,
   }) async {
     final docs = await _resolveDocuments(scope);
     if (docs.isEmpty) return const [];
@@ -152,6 +156,7 @@ class RagService {
 
     // 2. Semantic candidates via local cosine over stored vectors.
     var semantic = <RetrievedChunk>[];
+    if (isCancelled?.call() == true) return const [];
     if (_embeddings != null && docs.any((d) => d.hasEmbeddings)) {
       // Semantic retrieval is optional; never fail a lexical request if its provider fails.
       try {
