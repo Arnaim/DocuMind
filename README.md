@@ -12,14 +12,14 @@ DocuMind is *not* "a chatbot for PDFs". It is a document workspace: your files s
 |---|---|
 | **Formats** | PDF, TXT, Markdown, DOCX (full) · CSV, JSON, HTML (parsers included) · PPTX/XLSX/EPUB stubbed on the roadmap |
 | **Local search** | SQLite FTS5 with BM25 ranking, snippets, document + page + section references — fully offline |
-| **Semantic search / RAG** | On-device embeddings + cosine vector search fused with lexical retrieval, context-budgeted prompt construction |
+| **Semantic search / RAG** | Optional provider-generated embeddings + on-device cosine vector search fused with lexical retrieval, context-budgeted prompt construction |
 | **Citations** | Every answer carries `[S1]…` markers resolved to real chunks (doc + page + snippet); fabricated markers are stripped, never shown |
 | **Anti-hallucination** | Mandatory grounding rules in every prompt + post-processing that drops unverifiable citations + explicit "could not find" fallback |
 | **AI providers** | Gemini (default, free tier), OpenRouter, Ollama (local) behind one `AiProvider` interface |
 | **Document management** | Import, rename, favorite, delete, reprocess, collections, sort/filter, duplicate detection, processing states |
 | **Scenarios** | Ask / Summarize / Study modes, multi-document Compare, résumé-vs-job-description analysis |
 | **Offline** | Everything except new cloud AI answers works with zero connectivity; a persistent banner explains exactly what is available |
-| **Privacy** | Documents and metadata never leave the device; only the minimal retrieved context is sent to the chosen provider |
+| **Privacy** | Original files and the local index stay on-device; AI questions send retrieved text and explicit semantic indexing sends chunks to the chosen provider |
 
 ---
 
@@ -112,7 +112,7 @@ Format detection → DocumentParser (registry)
 Chunking (paragraph-aware, ~1300 chars, overlap, heading metadata)
   ↓
 SQLite chunks + FTS5 index  →  Ready (works offline forever)
-  ↓ (best-effort, needs a key)
+  ↓ (optional, explicitly initiated in Settings)
 Embeddings → chunk_embeddings table
 ```
 
@@ -144,11 +144,11 @@ Set up in **Settings → AI Provider** — no keys are compiled into the binary:
 
 | Provider | Needs | Notes |
 |---|---|---|
-| **Google Gemini** (default) | Free API key from [Google AI Studio](https://aistudio.google.com/apikey) | `gemini-2.0-flash` family; embeddings via `gemini-embedding-001` |
+| **Google Gemini** (default) | Free API key from [Google AI Studio](https://aistudio.google.com/apikey) | `gemini-3.5-flash-lite` / custom model ID; embeddings via `gemini-embedding-001` |
 | **OpenRouter** | API key | One key, many models (Llama, Claude, GPT-4o-mini, …) |
 | **Ollama** | Server URL on the same network | Fully local inference + local embeddings (`nomic-embed-text`); no cloud, no key |
 
-**Key storage:** the key lives in `SharedPreferences` on-device and is sent only to the provider you configured.
+**Key storage:** keys are stored separately by provider in local `SharedPreferences` (not an encrypted credential vault). No key is compiled into the app.
 
 > **Security note for production:** shipping a fixed API key inside a distributed app binary allows extraction and abuse. For a public release, proxy provider calls through your own backend or use a server-side gateway (e.g. Firebase App Check + token-scoped proxy). This project intentionally keeps a *bring-your-own-key* model so it stays local-first and zero-cost to operate, and cleanly separates development credentials from the production architecture.
 
@@ -157,12 +157,13 @@ Set up in **Settings → AI Provider** — no keys are compiled into the binary:
 ## Privacy & data flow
 
 ```
-Document file ──► on-device copy + extraction + indexing   (never uploaded)
+Document file ──► on-device copy + extraction + indexing   (no cloud request)
+Optional semantic rebuild ──► document chunks ──► configured AI provider
 Question      ──► local retrieval ──► minimal context ──► AI provider
 Chat history  ──► local SQLite (deletable per conversation)
 ```
 
-The Settings → Privacy section explains this inside the app: where documents are stored, what leaves the device, which provider is active, and that switching to Ollama (or going offline) stops all cloud sharing.
+The Settings → Privacy section explains this inside the app: where documents are stored, what leaves the device, which provider is active, and that cloud AI requests and optional cloud embeddings send text, while local imports do not.
 
 ---
 
@@ -191,6 +192,13 @@ Linux desktop needs `libsqlite3` (the app auto-switches to `sqflite_common_ffi` 
 - **OCR** for scanned PDFs and images (tesseract / ML Kit), upgrading the current "no selectable text" error into a real pipeline
 - **Streaming responses** and richer chat UI (markdown tables, per-citation highlight jumps)
 - **Contract mode** with the fixed legal disclaimer, per-collection scope presets
-- **Background indexing isolate** for very large imports
+- **Background indexing:** parsing and chunking now run in worker isolates on native platforms; further memory optimizations for very large files remain planned
 - Optional vector index acceleration if libraries grow beyond tens of thousands of chunks
 
+
+## Import reliability and recovery
+
+- Importing and keyword indexing require no API key. PDF, TXT, Markdown and DOCX are the current picker formats; scanned PDF OCR is not implemented.
+- If an older build left a document stuck in Imported or Processing, restart the updated app and select **Re-process** in the document menu. Interrupted jobs are marked failed with a recovery message; originals are not deleted.
+- The database uses FTS5 where available; system SQLite builds without it can use slower substring retrieval. Index replacement is transactional.
+- GitHub Actions runs Flutter analysis and tests on synthetic files, a disk-backed SQLite database and mocked AI requests. Physical Android import and live provider calls still require device testing.
