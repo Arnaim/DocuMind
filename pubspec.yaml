@@ -1,7 +1,7 @@
 name: documind
 description: "DocuMind — a local-first AI document intelligence application that indexes user documents on-device, performs contextual retrieval, and generates source-grounded responses through configurable AI providers."
 publish_to: 'none'
-version: 0.2.1+3
+version: 0.2.2+4
 
 environment:
   sdk: ^3.13.2
@@ -45,6 +45,7 @@ flutter:
 
   assets:
     - assets/fonts/
+    - assets/branding/
 
   fonts:
     - family: Fraunces
