@@ -171,25 +171,47 @@ class MessageList extends StatelessWidget {
   Widget build(BuildContext context) {
     final chat = context.watch<ChatProvider>();
     final messages = chat.messages;
-
-    if (messages.isEmpty && !chat.sending) {
-      return const _ChatEmptyState();
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: messages.length + (chat.sending ? 1 : 0),
-      itemBuilder: (context, i) {
-        if (i == messages.length) return const _TypingIndicator();
-        final message = messages[i];
-        return FadeSlideIn(
-          key: ValueKey(message.id),
-          offset: 8,
-          child: message.role == MessageRole.user
-              ? _UserBubble(message: message)
-              : _AssistantBubble(message: message),
-        );
-      },
+    return Column(
+      children: [
+        if (chat.lastError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Material(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                child: Row(
+                  children: [
+                    Expanded(child: SelectableText(chat.lastError!, style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer))),
+                    IconButton(tooltip: 'Dismiss error', onPressed: chat.clearError, icon: const Icon(Icons.close)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: messages.isEmpty && !chat.sending
+              ? const SingleChildScrollView(child: _ChatEmptyState())
+              : ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: messages.length + (chat.sending ? 1 : 0),
+                  itemBuilder: (context, i) {
+                    final position = messages.length + (chat.sending ? 1 : 0) - 1 - i;
+                    if (position == messages.length) return const _TypingIndicator();
+                    final message = messages[position];
+                    return FadeSlideIn(
+                      key: ValueKey(message.id),
+                      offset: 8,
+                      child: message.role == MessageRole.user
+                          ? _UserBubble(message: message)
+                          : _AssistantBubble(message: message),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }
