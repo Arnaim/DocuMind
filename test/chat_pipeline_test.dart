@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
@@ -33,15 +34,27 @@ void main() {
     final data = LibraryDatasource();
     final history = ChatDatasource();
     var calls = 0;
+    Completer<void>? requestStarted;
+    Completer<http.Response>? heldResponse;
     final provider = GeminiProvider(client: MockClient((req) async {
       calls++;
       expect(req.headers['x-goog-api-key'], 'fake-key');
       expect(req.body, contains('Independent synthetic research finding'));
+      requestStarted?.complete();
+      if (heldResponse != null) return heldResponse!.future;
       return http.Response(jsonEncode({'candidates': [{'content': {'parts': [{'text': 'A research finding. [S1]'}]}}]}), 200);
     }));
     final chat = ChatProvider(chatDatasource: history, libraryDatasource: data, settings: settings,
+        undoDelay: Duration.zero,
         ragBuilder: (_) => RagService(datasource: data, provider: provider));
     try {
+      final undo = chat.send('Accidental send');
+      expect(chat.canCancel, isTrue);
+      chat.cancelSend();
+      await undo;
+      expect(chat.notice, contains('No AI request'));
+      expect(chat.messages, isEmpty);
+      expect(calls, 0);
       await chat.send('Summarize my library');
       expect(chat.lastError, isNull);
       expect(chat.messages.last.content, contains('no ready documents'));
@@ -57,6 +70,23 @@ void main() {
       expect(chat.messages.last.role, MessageRole.assistant);
       expect(chat.messages.last.citations.first.documentId, doc.id);
       expect((await history.listMessages(chat.activeConversation!.id)).length, 2);
+
+      requestStarted = Completer<void>();
+      heldResponse = Completer<http.Response>();
+      final pending = chat.send('Summarize my library');
+      await requestStarted!.future;
+      expect(chat.canCancel, isTrue);
+      chat.cancelSend();
+      await pending;
+      expect(chat.sending, isFalse);
+      expect(chat.notice, contains('cancelled'));
+      expect(chat.lastError, isNull);
+      expect(chat.messages.length, 2);
+      expect((await history.listMessages(chat.activeConversation!.id)).length, 2);
+      heldResponse!.complete(http.Response(jsonEncode({'candidates': [{'content': {'parts': [{'text': 'Late answer [S1]'}]}}]}), 200));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(chat.messages.length, 2);
+      expect(calls, 2);
     } finally {
       chat.dispose();
       settings.dispose();
