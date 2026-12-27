@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:uuid/uuid.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/doc_formats.dart';
@@ -27,14 +28,14 @@ class LibraryRepository {
   /// stays fast and offline-friendly (see [generateEmbeddings]).
   Future<Document> importFile(String sourcePath) async {
     final file = File(sourcePath);
-    if (!file.existsSync()) {
+    if (!await file.exists()) {
       throw DocuMindException(
         'The selected file no longer exists.',
         hint: 'It may have been moved or deleted after being picked.',
       );
     }
 
-    final size = file.lengthSync();
+    final size = await file.length();
     if (size > AppConstants.maxFileSizeBytes) {
       throw DocuMindException(
         'This file is too large (${(size / (1024 * 1024)).toStringAsFixed(0)} MB).',
@@ -82,8 +83,13 @@ class LibraryRepository {
       modifiedAt: now,
       status: ProcessingStatus.imported,
     );
-    await _datasource.insertDocument(doc);
-    return doc;
+    try {
+      await _datasource.insertDocument(doc);
+      return doc;
+    } catch (_) {
+      await StoragePaths.deleteDocumentFolder(id);
+      rethrow;
+    }
   }
 
   String formatPlannedHint() => '';
@@ -100,7 +106,7 @@ class LibraryRepository {
       onProgress?.call(0.05, 'Reading file…');
 
       final parser = _parsers.parserFor(doc.format);
-      final extracted = await parser.parse(doc.filePath);
+      final extracted = await compute(_parseDocument, (parser, doc.filePath));
       onProgress?.call(0.45, 'Extracting text…');
 
       if (extracted.plainText.trim().isEmpty) {
@@ -109,8 +115,7 @@ class LibraryRepository {
         throw EmptyDocumentException();
       }
 
-      final chunked = applyOverlap(
-          Chunker.chunk(extracted.plainText, startPage: 1));
+      final chunked = await compute(_chunkDocument, extracted.plainText);
       onProgress?.call(0.7, 'Chunking…');
 
       final chunks = <Chunk>[];
@@ -255,3 +260,11 @@ String _prettyTitle(String fileName) {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 }
+
+// These callbacks capture no database handles or widgets and run in a worker
+// isolate on native Flutter platforms, keeping large imports responsive.
+Future<ExtractedDocument> _parseDocument((DocumentParser, String) input) =>
+    input.$1.parse(input.$2);
+
+List<TextChunk> _chunkDocument(String text) =>
+    applyOverlap(Chunker.chunk(text, startPage: 1));
