@@ -26,7 +26,7 @@ class SettingsProvider extends ChangeNotifier {
   final SharedPreferences _prefs;
 
   ThemeModeSetting _themeMode = ThemeModeSetting.system;
-  AiConfig _aiConfig = const AiConfig(providerId: 'gemini', model: 'gemini-2.0-flash');
+  AiConfig _aiConfig = const AiConfig(providerId: 'gemini', model: 'gemini-3.5-flash-lite');
 
   SettingsProvider(this._prefs) {
     _load();
@@ -46,8 +46,8 @@ class SettingsProvider extends ChangeNotifier {
 
     _aiConfig = AiConfig(
       providerId: _prefs.getString(_kProviderId) ?? 'gemini',
-      model: _prefs.getString(_kModel) ?? 'gemini-2.0-flash',
-      apiKey: _prefs.getString(_kApiKey),
+      model: _prefs.getString(_kModel) ?? 'gemini-3.5-flash-lite',
+      apiKey: _prefs.getString('$_kApiKey.${_prefs.getString(_kProviderId) ?? 'gemini'}') ?? _prefs.getString(_kApiKey),
       baseUrl: _prefs.getString(_kBaseUrl),
     );
   }
@@ -59,13 +59,16 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<void> updateAiConfig(AiConfig config) async {
+    final previous = _aiConfig;
+    if (previous.apiKey != null) await _prefs.setString('$_kApiKey.${previous.providerId}', previous.apiKey!);
+    await _prefs.remove(_kApiKey);
     _aiConfig = config;
     await _prefs.setString(_kProviderId, config.providerId);
     await _prefs.setString(_kModel, config.model);
     if (config.apiKey == null) {
-      await _prefs.remove(_kApiKey);
+      await _prefs.remove('$_kApiKey.${config.providerId}');
     } else {
-      await _prefs.setString(_kApiKey, config.apiKey!);
+      await _prefs.setString('$_kApiKey.${config.providerId}', config.apiKey!);
     }
     if (config.baseUrl == null) {
       await _prefs.remove(_kBaseUrl);
@@ -74,6 +77,10 @@ class SettingsProvider extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  String? savedKeyFor(String providerId) =>
+      providerId == _aiConfig.providerId ? _aiConfig.apiKey :
+      _prefs.getString('$_kApiKey.$providerId');
 
   /// Exports settings as JSON (for the privacy page "what is stored" view).
   String describeAiConfig() {
