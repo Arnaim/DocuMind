@@ -50,8 +50,11 @@ class GeminiProvider implements AiProvider {
       );
     }
 
-    final url =
-        '$_endpoint/${config.model}:generateContent';
+    final model = config.model.trim().replaceFirst(RegExp(r'^models/'), '');
+    if (!RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(model)) {
+      throw AiProviderException('Invalid Gemini model ID.', hint: 'Use a model ID such as gemini-3.5-flash-lite.');
+    }
+    final url = '$_endpoint/$model:generateContent';
     final body = jsonEncode({
       'systemInstruction': {'parts': [{'text': request.systemPrompt}]},
       'contents': [
@@ -86,10 +89,12 @@ class GeminiProvider implements AiProvider {
       final candidates = json['candidates'] as List?;
       final parts = candidates == null || candidates.isEmpty ? null : ((candidates.first as Map)['content'] as Map?)?['parts'] as List?;
       final text = parts?.whereType<Map>().where((p) => p['thought'] != true).map((p) => p['text']).whereType<String>().join();
+      final finishReason = candidates == null || candidates.isEmpty ? null : (candidates.first as Map)['finishReason'];
+      final blockReason = (json['promptFeedback'] as Map?)?['blockReason'];
       if (text == null || text.trim().isEmpty) {
         throw AiProviderException(
           'Gemini returned an empty response.',
-          hint: 'The prompt may have been filtered by safety settings. Try rephrasing.',
+          hint: blockReason != null ? 'The provider blocked this prompt.' : finishReason == 'MAX_TOKENS' ? 'The output token limit was reached. Try a smaller question.' : 'Check model availability using Test connection in Settings.',
         );
       }
       return AiResponse(text: text.trim());

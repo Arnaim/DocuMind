@@ -90,6 +90,9 @@ abstract class AiProvider {
 AiProviderException mapAiError(Object error, {required String providerName}) {
   if (error is AiProviderException) return error;
 
+  if (error is FormatException || error is TypeError) {
+    return AiProviderException('$providerName returned an unreadable response.', hint: 'Test the connection or choose a different model.');
+  }
   final s = error.toString();
   if (s.contains('SocketException') ||
       s.contains('Failed host lookup') ||
@@ -109,10 +112,25 @@ AiProviderException mapAiError(Object error, {required String providerName}) {
 /// Shared helper: decode a JSON HTTP response and throw descriptive errors.
 AiProviderException httpErrorToAiException(int status, String providerName,
     {String? body}) {
-  final truncated = (body ?? '').length > 300 ? '${(body ?? '').substring(0, 300)}…' : (body ?? '');
+  // Do not display raw response bodies: they may contain request data or credentials.
   return switch (status) {
+    400 => AiProviderException(
+        '$providerName rejected the request (HTTP 400).',
+        hint: 'Verify the model ID, key and supported API settings in Settings.',
+        statusCode: status,
+      ),
+    404 => AiProviderException(
+        '$providerName could not find or access the selected model (HTTP 404).',
+        hint: 'Use Test connection in Settings, and try an available model ID.',
+        statusCode: status,
+      ),
+    402 => AiProviderException(
+        '$providerName requires credits or billing (HTTP 402).',
+        hint: 'Select a free model or check your provider account.',
+        statusCode: status,
+      ),
     401 || 403 => AiProviderException(
-        '$providerName rejected the API key.',
+        '$providerName denied access (HTTP $status).',
         hint: 'Open Settings → AI Provider and verify the key has generation access.',
         statusCode: status,
       ),
@@ -133,7 +151,7 @@ AiProviderException httpErrorToAiException(int status, String providerName,
       ),
     _ => AiProviderException(
         '$providerName returned an unexpected response ($status).',
-        hint: truncated.isEmpty ? null : 'Details: $truncated',
+        hint: 'Check the selected model and test the connection in Settings.',
         statusCode: status,
       ),
   };

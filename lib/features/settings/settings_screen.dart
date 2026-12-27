@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../ai/ai_provider.dart';
+import '../../ai/ai_service_factory.dart';
+import '../../core/errors/app_exceptions.dart';
+import '../../data/datasources/library_datasource.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/library_provider.dart';
 import '../../state/settings_provider.dart';
@@ -23,6 +26,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _modelController = TextEditingController();
   String? _loadedProvider;
   bool _reindexing = false;
+  bool _saving = false;
+  String? _connectionResult;
+  bool _connectionOk = false;
 
   @override
   void dispose() {
@@ -39,6 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (_loadedProvider != config.providerId) {
       _loadedProvider = config.providerId;
+      _connectionResult = null;
       _apiKeyController.text = config.apiKey ?? '';
       _baseUrlController.text = config.baseUrl ?? '';
       _modelController.text = config.model;
@@ -62,21 +69,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 RadioListTile<String>(
                   value: 'gemini',
                   groupValue: config.providerId,
-                  onChanged: (v) => _switchProvider(context, v),
+                  onChanged: _saving ? null : (v) => _switchProvider(context, v),
                   title: const Text('Google Gemini'),
                   subtitle: const Text('Free API tier · requires key'),
                 ),
                 RadioListTile<String>(
                   value: 'openrouter',
                   groupValue: config.providerId,
-                  onChanged: (v) => _switchProvider(context, v),
+                  onChanged: _saving ? null : (v) => _switchProvider(context, v),
                   title: const Text('OpenRouter'),
                   subtitle: const Text('Many models behind one key'),
                 ),
                 RadioListTile<String>(
                   value: 'ollama',
                   groupValue: config.providerId,
-                  onChanged: (v) => _switchProvider(context, v),
+                  onChanged: _saving ? null : (v) => _switchProvider(context, v),
                   title: const Text('Ollama (local)'),
                   subtitle: const Text('Fully offline · advanced setup'),
                 ),
@@ -87,59 +94,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Column(
               children: [
-                DropdownButtonFormField<String>(
-                  key: ValueKey('${config.providerId}:${config.model}'),
-                  initialValue: config.model, 
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Model'),
-                  items: {..._modelsFor(config.providerId), config.model}
-                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                      .toList(),
-                  onChanged: (m) {
-                    if (m != null) {
-                      _modelController.text = m;
-                      settings.updateAiConfig(config.copyWith(model: m));
-                    }
-                  },
-                ),
-                const SizedBox(height: 10),
                 TextField(
                   controller: _modelController,
-                  decoration: InputDecoration(labelText: 'Custom model ID', suffixIcon: IconButton(icon: const Icon(Icons.save_outlined), onPressed: () async {
-                    final model = _modelController.text.trim();
-                    if (model.isNotEmpty) await settings.updateAiConfig(config.copyWith(model: model));
-                  })),
+                  enabled: !_saving,
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    labelText: 'Model ID',
+                    helperText: 'Choose a preset or enter your own model ID.',
+                    helperMaxLines: 2,
+                    suffixIcon: PopupMenuButton<String>(
+                      tooltip: 'Choose model',
+                      enabled: !_saving,
+                      icon: const Icon(Icons.arrow_drop_down),
+                      onSelected: (m) => setState(() { _modelController.text = m; _connectionResult = null; }),
+                      itemBuilder: (_) => _modelsFor(config.providerId)
+                          .map((m) => PopupMenuItem(value: m, child: Text(m))).toList(),
+                    ),
+                  ),
+                  onChanged: (_) => setState(() => _connectionResult = null),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
                 if (config.providerId != 'ollama')
                   TextField(
                     controller: _apiKeyController,
+                    enabled: !_saving,
                     obscureText: true,
-                    decoration: InputDecoration(
-                      labelText: 'API key (stored on this device only)',
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.save_outlined),
-                        onPressed: () async {
-                          await settings.updateAiConfig(
-                              config.copyWith(apiKey: _apiKeyController.text.trim()));
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                              content: Text('API key saved locally.')));
-                        },
-                      ),
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: const InputDecoration(
+                      labelText: 'API key',
+                      helperText: 'Stored on this device. Save after editing.',
+                      helperMaxLines: 2,
                     ),
+                    onChanged: (_) => setState(() => _connectionResult = null),
                   ),
                 if (config.providerId == 'ollama')
                   TextField(
                     controller: _baseUrlController,
-                    decoration: InputDecoration(
+                    enabled: !_saving,
+                    decoration: const InputDecoration(
                       labelText: 'Ollama server URL',
                       hintText: 'http://192.168.1.20:11434',
-                      suffixIcon: IconButton(icon: const Icon(Icons.save_outlined), onPressed: () => settings.updateAiConfig(config.copyWith(baseUrl: _baseUrlController.text.trim()))),
                     ),
-                    onSubmitted: (v) {
-                      settings.updateAiConfig(config.copyWith(baseUrl: v.trim()));
-                    },
+                    onChanged: (_) => setState(() => _connectionResult = null),
+                  ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : () => _saveAndTest(settings, test: false),
+                    icon: const Icon(Icons.save_outlined),
+                    label: const Text('Save AI settings'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _saving ? null : () => _saveAndTest(settings, test: true),
+                    icon: _saving ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.network_check),
+                    label: const Text('Save & test connection'),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text('The connection test sends a short generic prompt only, not your documents. Provider usage limits or charges may apply.'),
+                if (_connectionResult != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Card(child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Icon(_connectionOk ? Icons.check_circle_outline : Icons.error_outline, color: _connectionOk ? c.mint : c.danger),
+                        const SizedBox(width: 8),
+                        Expanded(child: SelectableText(_connectionResult!)),
+                      ]),
+                    )),
                   ),
               ],
             ),
@@ -209,6 +238,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _saveAndTest(SettingsProvider settings, {required bool test}) async {
+    if (_saving) return;
+    final providerId = settings.aiConfig.providerId;
+    final model = _modelController.text.trim();
+    final key = _apiKeyController.text.trim();
+    final baseUrl = _baseUrlController.text.trim();
+    if (model.isEmpty || (providerId != 'ollama' && key.isEmpty)) {
+      setState(() { _connectionOk = false; _connectionResult = 'Enter a model ID and API key before saving.'; });
+      return;
+    }
+    if (providerId == 'ollama' && baseUrl.isNotEmpty) {
+      final uri = Uri.tryParse(baseUrl);
+      if (uri == null || !['http', 'https'].contains(uri.scheme) || uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) {
+        setState(() { _connectionOk = false; _connectionResult = 'Enter a valid HTTP or HTTPS Ollama server URL.'; });
+        return;
+      }
+    }
+    final config = AiConfig(providerId: providerId, model: model, apiKey: providerId == 'ollama' ? null : key, baseUrl: providerId == 'ollama' ? baseUrl : null);
+    setState(() { _saving = true; _connectionResult = null; });
+    try {
+      await settings.updateAiConfig(config);
+      if (test) {
+        final provider = AiServiceFactory(LibraryDatasource()).providerFor(config);
+        await provider.complete(const AiRequest(systemPrompt: 'Reply with a short confirmation.', userPrompt: 'Connection test. Reply OK.', maxOutputTokens: 128, temperature: 0), config);
+      }
+      if (mounted) setState(() {
+        _connectionOk = true;
+        _connectionResult = test ? 'Connection successful. The selected model returned a response.' : 'Settings saved locally. Test connection to verify the model and key.';
+      });
+    } on DocuMindException catch (e) {
+      if (mounted) setState(() { _connectionOk = false; _connectionResult = e.hint == null ? e.message : '${e.message}\n${e.hint}'; });
+    } catch (e) {
+      if (mounted) setState(() { _connectionOk = false; _connectionResult = 'Could not save or test settings (${e.runtimeType}). Check your connection and try again.'; });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   List<String> _modelsFor(String providerId) {

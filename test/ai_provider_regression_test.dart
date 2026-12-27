@@ -14,14 +14,14 @@ void main() {
     final provider = GeminiProvider(client: MockClient((req) async {
       expect(req.url.queryParameters, isEmpty);
       expect(req.headers['x-goog-api-key'], 'fake-key');
-      expect(req.url.path, endsWith(':generateContent'));
+      expect(req.url.path, '/v1beta/models/gemini-3.5-flash-lite:generateContent');
       final body = jsonDecode(req.body) as Map;
       expect(body['systemInstruction']['parts'][0]['text'], 'Ground answers');
       return http.Response(jsonEncode({'candidates': [{'content': {'parts': [
         {'thought': true, 'text': 'hidden'}, {'text': 'Answer [S1]'}
       ]}}]}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
     }));
-    final answer = await provider.complete(request, const AiConfig(providerId: 'gemini', model: 'test-model', apiKey: 'fake-key'));
+    final answer = await provider.complete(request, const AiConfig(providerId: 'gemini', model: 'gemini-3.5-flash-lite', apiKey: 'fake-key'));
     expect(answer.text, 'Answer [S1]');
   });
 

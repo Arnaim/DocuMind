@@ -2,7 +2,7 @@ name: DocuMind checks
 
 on:
   push:
-    branches: [main, documind-refinement]
+    branches: [main, documind-device-fixes]
   pull_request:
     branches: [main]
 
