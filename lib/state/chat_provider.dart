@@ -48,6 +48,7 @@ class ChatProvider extends ChangeNotifier {
   Completer<void>? _cancel;
   http.Client? _requestClient;
   bool _finishing = false;
+  bool _disposed = false;
   bool get canCancel => _sending && !_finishing && !(_cancel?.isCompleted ?? true);
   String? _notice;
   String? get notice => _notice;
@@ -93,6 +94,7 @@ class ChatProvider extends ChangeNotifier {
     _activeConversation = null;
     _messages = [];
     _lastError = null;
+    _notice = null;
     _scope = scope;
     notifyListeners();
   }
@@ -109,6 +111,7 @@ class ChatProvider extends ChangeNotifier {
       _scope = const ChatScope.library();
     }
     _lastError = null;
+    _notice = null;
     notifyListeners();
   }
 
@@ -117,6 +120,7 @@ class ChatProvider extends ChangeNotifier {
     _activeConversation = null;
     _messages = [];
     _lastError = null;
+    _notice = null;
     notifyListeners();
   }
 
@@ -135,6 +139,7 @@ class ChatProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     if (_cancel != null && !_cancel!.isCompleted) _cancel!.complete();
     _requestClient?.close();
     super.dispose();
@@ -158,6 +163,8 @@ class ChatProvider extends ChangeNotifier {
     final normalized = question.toLowerCase();
     if (task == AiTask.questionAnswering && (normalized.startsWith('summarize') || normalized.startsWith('summarise') || normalized.startsWith('give me a summary'))) task = AiTask.summarization;
     var stage = 'saving the question';
+    String? pendingMessageId;
+    String? createdConversationId;
     _sending = true;
     notifyListeners();
     try {
@@ -180,6 +187,7 @@ class ChatProvider extends ChangeNotifier {
         updatedAt: DateTime.now(),
       );
       await _chatDatasource.createConversation(conversation);
+      createdConversationId = conversation.id;
       _activeConversation = conversation;
     }
 
@@ -192,8 +200,9 @@ class ChatProvider extends ChangeNotifier {
       createdAt: DateTime.now(),
     );
     await _chatDatasource.insertMessage(userMessage);
+    pendingMessageId = userMessage.id;
     _messages = [..._messages, userMessage];
-    notifyListeners();
+    if (!_disposed) notifyListeners();
 
       if (cancel.isCompleted) {
         _notice = 'Message cancelled. No AI request was made.';
@@ -273,10 +282,27 @@ class ChatProvider extends ChangeNotifier {
     } finally {
       _requestClient?.close();
       _requestClient = null;
+      if (cancel.isCompleted) {
+        try {
+          if (pendingMessageId != null) {
+            await _chatDatasource.deleteMessage(pendingMessageId);
+            _messages = _messages.where((m) => m.id != pendingMessageId).toList();
+          }
+          if (createdConversationId != null && _messages.isEmpty) {
+            await _chatDatasource.deleteConversation(createdConversationId);
+            _activeConversation = null;
+          }
+          if (pendingMessageId != null || createdConversationId != null) {
+            _conversations = await _chatDatasource.listConversations();
+          }
+        } catch (_) {
+          _notice = 'Request cancelled, but the saved question could not be removed.';
+        }
+      }
       _cancel = null;
       _finishing = false;
       _sending = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
