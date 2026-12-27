@@ -17,7 +17,8 @@ import 'package:documind/features/widgets/motion.dart';
 /// Home — a warm "research desk" greeting with colorful collection cards and
 /// quick actions. Distinct hierarchy: hero → stats → actions → collections.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  final ValueChanged<int>? onNavigate;
+  const HomeScreen({super.key, this.onNavigate});
 
   @override
   Widget build(BuildContext context) {
@@ -33,11 +34,12 @@ class HomeScreen extends StatelessWidget {
           await library.refresh();
         },
         child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
               child: _Hero(home: home),
             ),
-            SliverToBoxAdapter(child: _QuickActions(home: home)),
+            SliverToBoxAdapter(child: _QuickActions(onNavigate: onNavigate)),
             if (library.collections.isNotEmpty)
               SliverToBoxAdapter(
                 child: Column(
@@ -193,7 +195,9 @@ class _Hero extends StatelessWidget {
                   style: theme.textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 18),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     _StatPill(
                       value: '${home.documentCount}',
@@ -201,17 +205,15 @@ class _Hero extends StatelessWidget {
                       color: c.coral,
                       background: c.coralSoft,
                     ),
-                    const SizedBox(width: 10),
                     _StatPill(
                       value: '${home.collectionCount}',
                       label: 'collections',
                       color: c.lavender,
                       background: c.lavenderSoft,
                     ),
-                    const SizedBox(width: 10),
                     _StatPill(
                       value: '${home.messageCount}',
-                      label: 'AI answers',
+                      label: 'chat messages',
                       color: c.mint,
                       background: c.mintSoft,
                     ),
@@ -269,8 +271,8 @@ class _StatPill extends StatelessWidget {
 
 /// Quick actions: Add (coral, prominent), Search (lavender), Ask AI (mint).
 class _QuickActions extends StatelessWidget {
-  final HomeProvider home;
-  const _QuickActions({required this.home});
+  final ValueChanged<int>? onNavigate;
+  const _QuickActions({this.onNavigate});
 
   @override
   Widget build(BuildContext context) {
@@ -297,7 +299,7 @@ class _QuickActions extends StatelessWidget {
               label: 'Search',
               color: c.lavender,
               background: c.lavenderSoft,
-              onTap: () => DefaultTabController.maybeOf(context)?.animateTo(2),
+              onTap: () => onNavigate?.call(2),
             ),
           ),
           const SizedBox(width: 10),
@@ -307,7 +309,7 @@ class _QuickActions extends StatelessWidget {
               label: 'Ask AI',
               color: c.mint,
               background: c.mintSoft,
-              onTap: () => DefaultTabController.maybeOf(context)?.animateTo(3),
+              onTap: () => onNavigate?.call(3),
             ),
           ),
         ],
