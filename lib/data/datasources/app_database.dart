@@ -118,36 +118,7 @@ class AppDatabase {
       CREATE INDEX idx_chunks_document ON chunks(document_id, position)
     ''');
 
-    // FTS5 virtual table kept in sync with chunks via triggers.
-    await db.execute('''
-      CREATE VIRTUAL TABLE chunks_fts USING fts5(
-        text,
-        content='chunks',
-        content_rowid='rowid',
-        tokenize='porter unicode61'
-      )
-    ''');
-
-    await db.execute('''
-      CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN
-        INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
-      END
-    ''');
-
-    await db.execute('''
-      CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN
-        INSERT INTO chunks_fts(chunks_fts, rowid, text)
-        VALUES ('delete', old.rowid, old.text);
-      END
-    ''');
-
-    await db.execute('''
-      CREATE TRIGGER chunks_au AFTER UPDATE ON chunks BEGIN
-        INSERT INTO chunks_fts(chunks_fts, rowid, text)
-        VALUES ('delete', old.rowid, old.text);
-        INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
-      END
-    ''');
+    await _createFtsIfAvailable(db);
 
     // Embeddings are stored as space-separated floats; cosine similarity is
     // computed in Dart over the candidates pre-filtered by lexical search or
@@ -189,6 +160,53 @@ class AppDatabase {
     await db.execute('''
       CREATE INDEX idx_messages_conversation ON messages(conversation_id, created_at)
     ''');
+  }
+
+  static Future<void> _createFtsIfAvailable(Database db) async {
+    // FTS5 virtual table kept in sync with chunks via triggers.
+    try {
+      await db.execute('''
+      CREATE VIRTUAL TABLE chunks_fts USING fts5(
+        text,
+        content='chunks',
+        content_rowid='rowid',
+        tokenize='porter unicode61'
+      )
+    ''');
+
+    } on DatabaseException catch (e) {
+      // Some Android/system SQLite builds omit FTS5. Import and local
+      // substring search must still work on those devices.
+      if (!e.toString().toLowerCase().contains('no such module: fts5')) rethrow;
+      return;
+    }
+
+    await db.execute('''
+      CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN
+        INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
+      END
+    ''');
+
+    await db.execute('''
+      CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, text)
+        VALUES ('delete', old.rowid, old.text);
+      END
+    ''');
+
+    await db.execute('''
+      CREATE TRIGGER chunks_au AFTER UPDATE ON chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, text)
+        VALUES ('delete', old.rowid, old.text);
+        INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
+      END
+    ''');
+
+  }
+
+  static Future<bool> hasFts5(Database db) async {
+    final rows = await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'chunks_fts'");
+    return rows.isNotEmpty;
   }
 
   static Future<void> _upgrade(
