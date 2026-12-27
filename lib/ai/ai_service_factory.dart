@@ -1,3 +1,5 @@
+import 'package:http/http.dart' as http;
+
 import '../data/datasources/library_datasource.dart';
 import 'ai_provider.dart';
 import 'embedding_service.dart';
@@ -13,23 +15,23 @@ class AiServiceFactory {
 
   AiServiceFactory(this._datasource);
 
-  AiProvider providerFor(AiConfig config) => switch (config.providerId) {
-        'openrouter' => OpenRouterProvider(),
-        'ollama' => OllamaProvider(),
-        _ => GeminiProvider(),
+  AiProvider providerFor(AiConfig config, {http.Client? client}) => switch (config.providerId) {
+        'openrouter' => OpenRouterProvider(client: client),
+        'ollama' => OllamaProvider(client: client),
+        _ => GeminiProvider(client: client),
       };
 
   /// Builds a RAG service. Returns null when embeddings can't be used (no
   /// key / local provider without an embed model); lexical FTS still works.
-  RagService? createRagService(AiConfig config) {
-    final provider = providerFor(config);
+  RagService? createRagService(AiConfig config, {http.Client? client}) {
+    final provider = providerFor(config, client: client);
     EmbeddingService? embeddings;
 
     if (config.providerId == 'ollama') {
       // Ollama embeddings via /api/embeddings on the user's host.
       embeddings = EmbeddingService(
         modelId: 'nomic-embed-text',
-        embedFn: (text) => _ollamaEmbed(config, text),
+        embedFn: (text) => provider.embed(text, config),
       );
     } else if (config.apiKey?.isNotEmpty == true) {
       embeddings = EmbeddingService(
@@ -45,8 +47,4 @@ class AiServiceFactory {
     );
   }
 
-  Future<List<double>?> _ollamaEmbed(AiConfig config, String text) async {
-    // Implemented via OpenAiCompatibleProvider's HTTP stack for consistency.
-    return OllamaProvider().embed(text, config);
-  }
 }
