@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/publish-v0.2.2-preview.yml'
+      # Retry publication after the AGP resource registration fix.
 
 permissions:
   contents: read
