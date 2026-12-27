@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/utils/text_utils.dart';
 import '../data/datasources/app_database.dart';
+import '../data/datasources/lexical_fallback.dart';
 import '../data/models/models.dart';
 
 /// A single search hit: document + page + snippet + relevance.
@@ -46,14 +47,15 @@ class SearchProvider extends ChangeNotifier {
     try {
       final db = await AppDatabase.open();
       final ftsQuery = sanitizeFtsQuery(q);
-      if (ftsQuery.isEmpty) {
+      final useFts = await AppDatabase.hasFts5(db) && ftsQuery.isNotEmpty;
+      if (q.isEmpty) {
         _hits = [];
         return;
       }
 
       // FTS5 search joined to chunks + documents; bm25 rank for ordering,
       // snippet() for highlighted excerpts.
-      final rows = await db.rawQuery('''
+      final rows = useFts ? await db.rawQuery('''
         SELECT c.id AS chunk_id,
                c.document_id,
                c.page_number,
@@ -68,7 +70,7 @@ class SearchProvider extends ChangeNotifier {
         WHERE chunks_fts MATCH ?
         ORDER BY rank
         LIMIT 50
-      ''', [ftsQuery]);
+      ''', [ftsQuery]) : await fallbackLexicalRows(db, q);
 
       final hitBuffer = <SearchHit>[];
       for (final row in rows) {
