@@ -40,6 +40,8 @@ class HomeProvider extends ChangeNotifier {
       _recent = await _library.recentDocuments(4);
       _favorites = await _library.favoriteDocuments();
       _recentConversations = await _chat.listConversations(limit: 3);
+    } catch (e) {
+      debugPrint('DocuMind dashboard refresh failed: ${e.runtimeType}');
     } finally {
       _loading = false;
       notifyListeners();
